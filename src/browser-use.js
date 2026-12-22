@@ -90,6 +90,7 @@ export async function createBrowserUseSession(env, width, height, scale, initial
     method: "POST",
     body: {
       timeout: 20,
+      proxyCountryCode: null,
       browserScreenWidth: width,
       browserScreenHeight: height,
       allowResizing: true,
@@ -168,6 +169,7 @@ export async function captureBrowserUseStandalone(env, url, width, height, scale
     method: "POST",
     body: {
       timeout: 5,
+      proxyCountryCode: null,
       browserScreenWidth: width,
       browserScreenHeight: height,
       allowResizing: true,
