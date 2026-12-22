@@ -68,11 +68,11 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 <section id="app" hidden><div class="panel">
 <div class="capture-intro"><div class="capture-kicker">Your capture workspace</div><h1>Bring a website into focus.</h1><p>Enter a public website, choose how you want it framed, then capture a clean image or record a walkthrough. Start with the three quick steps below.</p><div class="capture-steps"><div class="capture-step"><b>01 · Add a website</b><span>Paste the page address.</span></div><div class="capture-step"><b>02 · Set the view</b><span>Choose mobile, tablet or desktop.</span></div><div class="capture-step"><b>03 · Capture</b><span>Save a screenshot or MP4.</span></div></div></div>
 <section class="recording-controls" style="margin:0 0 22px;padding:0 0 18px;border:0;border-bottom:1px solid #eee">
-<strong>Interactive browser</strong><p class="sub" style="margin:5px 0 12px">Open the website, dismiss popups and navigate before capturing the page exactly as it appears.</p>
+<strong>Interactive browser</strong><p class="sub" style="margin:5px 0 12px">Open the website in a separate tab. Scroll to the exact section you want, then return here without closing the browser tab.</p>
 <label for="browseUrl">Website to browse</label><input id="browseUrl" type="url" placeholder="https://example.com">
 <div class="video-actions" style="margin-top:10px"><button type="button" class="secondary" id="browseBtn">Open interactive browser</button><button type="button" class="secondary" id="closeBrowseBtn" disabled>Close browser session</button></div>
 <div class="status" id="browseStatus" role="status">No interactive browser session open.</div>
-<div class="small">The browser opens in a separate tab. Return here after dismissing popups or navigating, then capture the current browser tab.</div>
+<div class="small">Scroll up or down in the browser tab. When you return here, Capture screenshot saves the visible screen at your stopping point. Record with auto-scroll off to record that view only, or leave it on to record downward from your current position.</div>
 </section>
 <form id="captureForm">
 <label for="url">Website URL</label><input id="url" type="url" placeholder="https://example.com" required>
@@ -90,8 +90,9 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 <div class="recording-controls">
 <label for="recordDuration">Screen recording duration</label>
 <select id="recordDuration"><option value="5">5 seconds</option><option value="10" selected>10 seconds</option><option value="15">15 seconds</option><option value="20">20 seconds</option></select>
-<div class="options"><label><input id="autoScroll" type="checkbox" checked> Automatically scroll through the page</label></div>
-<button type="button" class="secondary" id="recordBtn">Record screen (MP4 · silent)</button>
+<div class="options"><label><input id="autoScroll" type="checkbox" checked> Scroll down from my current position during recording</label></div>
+<div class="small" style="margin-top:4px">Turn this off to record only the visible section without moving the page.</div>
+<button type="button" class="secondary" id="recordBtn">Record from this position (MP4 · silent)</button>
 <div class="status" id="recordStatus" role="status"></div>
 <div class="video-preview" id="videoPreview" style="display:none"><strong>Recording ready</strong><div id="videoMeta" class="small"></div><video id="recordedVideo" controls playsinline></video><div class="video-actions"><a id="videoDownload" class="secondary" download="website-recording.mp4">Save MP4</a><button type="button" id="convertBtn" class="secondary">Prepare Android-compatible MP4</button></div><div class="small" id="convertStatus"></div></div>
 </div>
@@ -196,7 +197,7 @@ $('convertBtn').addEventListener('click',async()=>{
 $('recordBtn').addEventListener('click',async()=>{
   const btn=$('recordBtn');
   if(!$('url').value){$('recordStatus').textContent='Enter a website URL first.';$('url').focus();return;}
-  btn.disabled=true;btn.textContent='Recording…';$('recordStatus').textContent='Opening the website and recording its screen…';$('videoPreview').style.display='none';
+  btn.disabled=true;btn.textContent='Recording…';$('recordStatus').textContent=activeBrowserSession?($('autoScroll').checked?'Recording from your current scroll position and moving down the page…':'Recording the current visible section…'):'Opening the website and recording its screen…';$('videoPreview').style.display='none';
   try{
     const r=await fetch('/api/record',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('url').value,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value),duration:Number($('recordDuration').value),autoScroll:$('autoScroll').checked,...(activeBrowserSession||{})})});
     if(!r.ok){let m='Screen recording failed';try{const d=await r.json();m=d.detail?(d.error||m)+': '+String(d.detail).slice(0,500):(d.error||m);}catch{}throw Error(m);}
@@ -398,16 +399,17 @@ async function recordWebsite(target, width, height, scale, duration, autoScroll,
           el.style.setProperty("overflow-anchor", "none", "important");
         }
         const duration = ${durationMs};
-        const maxScroll = Math.max(0, root.scrollHeight - window.innerHeight);
+        const startScroll = Math.max(0, root.scrollTop || window.scrollY || 0);
+        const maxScroll = Math.max(startScroll, root.scrollHeight - window.innerHeight);
+        const distance = maxScroll - startScroll;
         const startedAt = performance.now();
         function step(now) {
           const progress = Math.min(1, Math.max(0, (now - startedAt) / duration));
-          root.scrollTop = maxScroll * progress;
+          root.scrollTop = startScroll + distance * progress;
           if (progress < 1) requestAnimationFrame(step);
         }
-        root.scrollTop = 0;
         requestAnimationFrame(step);
-        return { maxScroll, duration };
+        return { startScroll, maxScroll, duration };
       })()`;
       await send("Runtime.evaluate", { expression, returnByValue: true });
     }
