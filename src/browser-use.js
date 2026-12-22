@@ -38,7 +38,7 @@ export async function createBrowserUseSession(env, width, height, scale, initial
       proxyCountryCode: null,
       browserScreenWidth: width,
       browserScreenHeight: height,
-      allowResizing: false,
+      allowResizing: true,
       enableRecording: false,
       metadata: { product: "snapshots" },
     },
