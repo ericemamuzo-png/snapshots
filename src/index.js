@@ -253,7 +253,7 @@ async function runRecording(){
   canvas.width=Math.max(320,Math.floor(width*effectiveScale));canvas.height=Math.max(320,Math.floor(height*effectiveScale));
   const context=canvas.getContext('2d',{alpha:false});context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
   const blob=await new Promise((resolve,reject)=>{
-   let settled=false,receivedFrames=0,pendingImages=0,doneReceived=false;
+   let settled=false,receivedFrames=0,doneReceived=false,frameQueue=Promise.resolve();
    const stopRecorder=()=>{if(recorder&&recorder.state!=='inactive')recorder.stop();};
    const finishError=error=>{if(settled)return;settled=true;try{ws?.close();}catch{}stream?.getTracks().forEach(track=>track.stop());reject(error instanceof Error?error:new Error(String(error)));};
    ws=new WebSocket(endpoint);
@@ -276,16 +276,19 @@ async function runRecording(){
       recorder.start(500);
      }catch(error){finishError(error);}
     }else if(message.type==='frame'&&message.data){
-     receivedFrames++;pendingImages++;
-     const image=new Image();
-     image.onload=()=>{context.drawImage(image,0,0,canvas.width,canvas.height);pendingImages--;if(doneReceived&&pendingImages===0)stopRecorder();};
-     image.onerror=()=>{pendingImages--;if(doneReceived&&pendingImages===0)stopRecorder();};
-     image.src='data:image/jpeg;base64,'+message.data;
+     receivedFrames++;
+     const frameData=message.data;
+     frameQueue=frameQueue.then(()=>new Promise(resolve=>{
+      const image=new Image();
+      image.onload=()=>{context.drawImage(image,0,0,canvas.width,canvas.height);resolve();};
+      image.onerror=()=>resolve();
+      image.src='data:image/jpeg;base64,'+frameData;
+     })).catch(()=>{});
     }else if(message.type==='error'){finishError(new Error(message.message||'Screen recording failed.'));}
     else if(message.type==='done'){
      doneReceived=true;
      if(!receivedFrames){finishError(new Error('The browser did not send any recording frames.'));return;}
-     setTimeout(stopRecorder,350);
+     frameQueue.finally(()=>setTimeout(stopRecorder,350));
     }
    };
    ws.onerror=()=>finishError(new Error('The recording connection failed.'));
