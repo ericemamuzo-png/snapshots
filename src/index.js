@@ -152,7 +152,7 @@ $('recordBtn').addEventListener('click',async()=>{
   btn.disabled=true;btn.textContent='Recording…';$('recordStatus').textContent='Opening the website and recording its screen…';$('videoPreview').style.display='none';
   try{
     const r=await fetch('/api/record',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('url').value,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value),duration:Number($('recordDuration').value),autoScroll:$('autoScroll').checked})});
-    if(!r.ok){let m='Screen recording failed';try{m=(await r.json()).error||m;}catch{}throw Error(m);}
+    if(!r.ok){let m='Screen recording failed';try{const d=await r.json();m=d.detail?(d.error||m)+': '+String(d.detail).slice(0,500):(d.error||m);}catch{}throw Error(m);}
     const blob=await r.blob();if(!blob.type.includes('video/mp4'))throw Error('The server did not return an MP4 video.');
     if(lastVideoUrl)URL.revokeObjectURL(lastVideoUrl);
     lastVideoUrl=URL.createObjectURL(blob);$('recordedVideo').src=lastVideoUrl;$('videoDownload').href=lastVideoUrl;
