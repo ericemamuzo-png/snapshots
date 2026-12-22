@@ -540,6 +540,26 @@ async function captureBrowserUseSegments(env, sessionId, targetId, width, height
   } finally { try { connection.socket.close(); } catch {} }
 }
 
+async function captureBrowserUsePage(target,width,height,scale,fullPage,env) {
+  const opened=await createBrowserUseSession(env,width,height,scale,target.toString());
+  let connection;
+  try {
+    connection=await connectBrowserUseSession(env,opened.sessionId,opened.targetId);
+    await connection.send("Page.enable");
+    const metrics=await connection.send("Page.getLayoutMetrics");
+    const params={format:"png",fromSurface:true,captureBeyondViewport:fullPage};
+    if(fullPage){const size=metrics.cssContentSize||metrics.contentSize;if(size)params.clip={x:0,y:0,width:size.width,height:size.height,scale:1};}
+    const shot=await connection.send("Page.captureScreenshot",params);
+    if(!shot.data)throw new Error("The browser returned an empty screenshot.");
+    const raw=atob(shot.data),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+    const host=target.hostname.replace(/[^a-z0-9.-]/gi,"-")||"website";
+    return new Response(bytes,{headers:{"Content-Type":"image/png","Content-Disposition":'attachment; filename="'+host+'-snapshot.png"',"Cache-Control":"no-store"}});
+  } finally {
+    try{connection?.socket.close();}catch{}
+    await stopBrowserUseSession(env,opened.sessionId).catch(()=>{});
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -682,33 +702,28 @@ export default {
 
     if (url.pathname === "/api/capture-split" && request.method === "POST") {
       if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
-      let body;
-      try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
-      let target;
-      try { target = validateTarget(body.url || ""); } catch (error) { return json({ error: error.message }, 400); }
-      const width = Number(body.width), height = Number(body.height), scale = Number(body.scale);
-      if (!Number.isInteger(width) || width < 320 || width > 2560 ||
-          !Number.isInteger(height) || height < 320 || height > 4000 ||
-          ![1, 2, 3].includes(scale)) return json({ error: "Viewport or scale settings are outside the allowed range." }, 400);
+      let body; try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
+      let target; try { target = validateTarget(body.url || ""); } catch (error) { return json({ error: error.message }, 400); }
+      const width=Number(body.width),height=Number(body.height),scale=Number(body.scale);
+      if(!Number.isInteger(width)||width<320||width>2560||!Number.isInteger(height)||height<320||height>4000||![1,2,3].includes(scale)) return json({error:"Viewport or scale settings are outside the allowed range."},400);
+      let opened;
       try {
-        const archive = await captureSegments(target, width, height, scale, env);
-        const filename = (target.hostname.replace(/[^a-z0-9.-]/gi, "-") || "website") + "-screenshots.zip";
-        return new Response(archive, {status:200,headers:{"Content-Type":"application/zip","Content-Length":String(archive.length),"Content-Disposition":`attachment; filename="${filename}"`,"Cache-Control":"no-store"}});
-      } catch (error) { return json({error:"Split screenshot capture failed.",detail:String(error?.message||error)},502); }
+        opened=await createBrowserUseSession(env,width,height,scale,target.toString());
+        const archive=await captureBrowserUseSegments(env,opened.sessionId,opened.targetId,width,height,scale);
+        const filename=(target.hostname.replace(/[^a-z0-9.-]/gi,"-")||"website")+"-screenshots.zip";
+        return new Response(archive,{status:200,headers:{"Content-Type":"application/zip","Content-Length":String(archive.length),"Content-Disposition":'attachment; filename="'+filename+'"',"Cache-Control":"no-store"}});
+      } catch(error) { return json({error:"Split screenshot capture failed.",detail:String(error?.message||error)},502); }
+      finally { if(opened?.sessionId) await stopBrowserUseSession(env,opened.sessionId).catch(()=>{}); }
     }
 
     if (url.pathname === "/api/capture" && request.method === "POST") {
       if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
-      let body;
-      try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
-      let target;
-      try { target = validateTarget(body.url || ""); } catch (error) { return json({ error: error.message }, 400); }
-      const width = Number(body.width), height = Number(body.height), scale = Number(body.scale);
-      if (!Number.isInteger(width) || width < 320 || width > 2560 ||
-          !Number.isInteger(height) || height < 320 || height > 4000 ||
-          ![1, 2, 3].includes(scale)) return json({ error: "Viewport or scale settings are outside the allowed range." }, 400);
-      try { return await capture(target, width, height, scale, body.fullPage === true, env); }
-      catch (error) { return json({ error: "Screenshot capture failed.", detail: String(error?.message || error) }, 502); }
+      let body; try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
+      let target; try { target = validateTarget(body.url || ""); } catch (error) { return json({ error: error.message }, 400); }
+      const width=Number(body.width),height=Number(body.height),scale=Number(body.scale);
+      if(!Number.isInteger(width)||width<320||width>2560||!Number.isInteger(height)||height<320||height>4000||![1,2,3].includes(scale)) return json({error:"Viewport or scale settings are outside the allowed range."},400);
+      try { return await captureBrowserUsePage(target,width,height,scale,body.fullPage===true,env); }
+      catch(error) { return json({error:"Screenshot capture failed.",detail:String(error?.message||error)},502); }
     }
 
     if (url.pathname === "/capture") {
@@ -720,7 +735,7 @@ export default {
       const width = Math.min(2560, Math.max(320, Number(url.searchParams.get("width")) || 390));
       const height = Math.min(4000, Math.max(320, Number(url.searchParams.get("height")) || 844));
       const scale = Math.min(3, Math.max(1, Number(url.searchParams.get("scale")) || 2));
-      try { return await capture(target, Math.round(width), Math.round(height), scale, url.searchParams.get("fullPage") === "true", env); }
+      try { return await captureBrowserUsePage(target, Math.round(width), Math.round(height), scale, url.searchParams.get("fullPage") === "true", env); }
       catch (error) { return json({ error: "Screenshot capture failed.", detail: String(error?.message || error) }, 502); }
     }
     return json({ error: "Not found" }, 404);
