@@ -451,6 +451,7 @@ export default {
         const safeSend=(data,isFrame=false)=>{
           try { if(server.readyState===1&&(!isFrame||server.bufferedAmount<750000)) server.send(JSON.stringify(data)); } catch {}
         };
+        safeSend({type:"ready"});
         const task=(async()=>{
           try {
             await streamBrowserUseRecording(env,sessionId,targetId,width,height,scale,duration,autoScroll,data=>safeSend({type:"frame",data},true));
