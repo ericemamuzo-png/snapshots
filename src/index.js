@@ -106,7 +106,7 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 </div><p class="small">Only capture websites you are authorized to access. Private and local network addresses are blocked.</p></section>
 </main>
 <nav class="site-menu" id="siteMenu" aria-hidden="true"><a href="/about" data-page="about">About Snapshots</a><a href="/faq" data-page="faq">Frequently asked questions</a><button type="button" id="logout" class="secondary" style="width:100%;text-align:left;margin-top:5px">Sign out</button></nav>
-<div class="browser-viewer" id="browserViewer" hidden><div class="browser-viewer-bar"><strong>SNAPSHOTS · LIVE WEBSITE</strong><button type="button" id="closeBrowserView">Done</button></div><div class="browser-viewer-stage" id="browserViewerStage"><canvas id="browserViewerCanvas" width="390" height="844"></canvas><div class="browser-viewer-hint">Drag to scroll the website</div></div><div class="browser-viewer-status" id="browserViewerStatus">Connecting to private browser…</div></div>
+<div class="browser-viewer" id="browserViewer" hidden style="position:fixed;inset:0;z-index:1000;background:#101010;color:#fff;display:flex;flex-direction:column"><div class="browser-viewer-bar" style="height:54px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 16px;background:#171717;border-bottom:1px solid #333"><strong>SNAPSHOTS · LIVE WEBSITE</strong><button type="button" id="closeBrowserView" style="border:1px solid #555;border-radius:7px;background:#222;color:#fff;padding:9px 15px">Done</button></div><iframe id="browserLiveFrame" title="Interactive website browser" allow="clipboard-read; clipboard-write; fullscreen" style="display:block;flex:1;width:100%;height:100%;border:0;background:#fff"></iframe><div class="browser-viewer-status" id="browserViewerStatus" style="flex:none;min-height:30px;padding:7px 12px;text-align:center;color:#bbb;font-size:12px;background:#171717">Connecting to private browser…</div></div>
 <script>
 const $=id=>document.getElementById(id);
 const welcome=$('welcome'),aboutPage=$('aboutPage'),faqPage=$('faqPage'),appShell=$('appShell');
@@ -150,9 +150,12 @@ async function runCapture(mode){
 $('captureFullBtn').addEventListener('click',()=>runCapture('full'));
 $('captureScreenBtn').addEventListener('click',()=>runCapture('screen'));
 $('captureSplitBtn').addEventListener('click',()=>runCapture('split'));
-let browserViewSocket=null, browserPointerDown=false, lastTouchSent=0;
-function closeBrowserView(){if(browserViewSocket){try{browserViewSocket.close();}catch{}browserViewSocket=null;}$('browserViewer').hidden=true;document.body.style.overflow='';}
-function sendBrowserTouch(type,x,y){if(!browserViewSocket||browserViewSocket.readyState!==WebSocket.OPEN)return;const points=type==='touchEnd'?[]:[{x,y,id:1,radiusX:1,radiusY:1,force:1}];browserViewSocket.send(JSON.stringify({type:'touch',eventType:type,touchPoints:points}));}
+function closeBrowserView(){const frame=$('browserLiveFrame');if(frame)frame.src='about:blank';$('browserViewer').hidden=true;document.body.style.overflow='';}
+function connectBrowserView(){
+ closeBrowserView();$('browserViewer').hidden=false;document.body.style.overflow='hidden';$('browserViewerStatus').textContent='Connecting to private browser…';
+ try{const live=new URL(activeBrowserSession.liveUrl);live.searchParams.set('ui','false');$('browserLiveFrame').src=live.toString();$('browserLiveFrame').onload=()=>{$('browserViewerStatus').textContent='Connected · Interact with the website directly';};}
+ catch(error){$('browserViewerStatus').textContent='Live view unavailable: '+String(error.message||error);}
+}
 $('closeBrowserView').addEventListener('click',closeBrowserView);
 const viewCanvas=$('browserViewerCanvas'),viewStage=$('browserViewerStage');
 function viewCoords(e){const r=viewCanvas.getBoundingClientRect();return {x:Math.max(0,Math.min(Number($('width').value),(e.clientX-r.left)*Number($('width').value)/r.width)),y:Math.max(0,Math.min(Number($('height').value),(e.clientY-r.top)*Number($('height').value)/r.height))};}
@@ -170,7 +173,7 @@ function connectBrowserView(){
 $('browseBtn').addEventListener('click',async()=>{
  const raw=$('browseUrl').value.trim()||$('url').value.trim();if(!raw){$('browseStatus').textContent='Enter a website URL first.';$('browseUrl').focus();return;}
  const btn=$('browseBtn');btn.disabled=true;btn.textContent='Starting browser…';$('browseStatus').textContent='Starting a private browser session…';
- try{const r=await fetch('/api/browse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:raw,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value)})});const d=await r.json();if(!r.ok)throw Error(d.detail||d.error||'Could not start browser session.');activeBrowserSession={sessionId:d.sessionId,targetId:d.targetId};$('url').value=raw;$('browseStatus').textContent='Browser ready. Website displayed inside Snapshots.';$('closeBrowseBtn').disabled=false;connectBrowserView();}
+ try{const r=await fetch('/api/browse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:raw,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value)})});const d=await r.json();if(!r.ok)throw Error(d.detail||d.error||'Could not start browser session.');activeBrowserSession={sessionId:d.sessionId,targetId:d.targetId,liveUrl:d.liveUrl};$('url').value=raw;$('browseStatus').textContent='Browser ready. Website displayed inside Snapshots.';$('closeBrowseBtn').disabled=false;connectBrowserView();}
  catch(err){$('browseStatus').textContent=String(err.message||err);}finally{btn.disabled=false;btn.textContent='Open interactive browser';}
 });
 $('closeBrowseBtn').addEventListener('click',async()=>{
