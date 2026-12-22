@@ -160,7 +160,7 @@ $('browseBtn').addEventListener('click',async()=>{
   activeBrowserSession={sessionId:d.sessionId,targetId:d.targetId};
   if(tab)tab.location.href=d.liveUrl;else window.open(d.liveUrl,'_blank','noopener');
   $('url').value=raw;$('browseStatus').textContent='Browser ready. Dismiss any popups in the new tab, then return here to capture.';$('closeBrowseBtn').disabled=false;
- }catch(err){if(tab)tab.close();const detail=String(err.message||err);const retry=detail.match(/retryAfter[=: ]+(\\d+)/i);if(/429|rate limit/i.test(detail)){const wait=retry?Math.ceil(Number(retry[1])/3600)+' hours':'the provider retry window';$('browseStatus').textContent='Cloudflare has temporarily rate-limited interactive browser sessions. Try again after '+wait+'. Other screenshot and recording tools may still work.';}else{$('browseStatus').textContent=detail;}}
+ }catch(err){if(tab)tab.close();const detail=String(err.message||err);const retry=detail.match(/retryAfter[=: ]+([0-9]+)/i);if(/429|rate limit/i.test(detail)){const seconds=retry?Number(retry[1]):0;const wait=retry?Math.floor(seconds/3600)+'h '+Math.ceil((seconds%3600)/60)+'m':'the provider retry window';$('browseStatus').textContent='Cloudflare has temporarily rate-limited interactive browser sessions. Try again after '+wait+'. Other screenshot and recording tools may still work.';}else{$('browseStatus').textContent=detail;}}
  finally{btn.disabled=false;btn.textContent='Open interactive browser';}
 });
 $('closeBrowseBtn').addEventListener('click',async()=>{
