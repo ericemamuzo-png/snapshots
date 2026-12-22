@@ -504,7 +504,8 @@ export default {
         await send("Page.navigate",{url:target.toString()});
         await new Promise(resolve=>setTimeout(resolve,1200));
         try{socket.close();}catch{}
-        const liveUrl=page.devtoolsFrontendUrl;
+        const liveView=await env.BROWSER.getLiveView(session.sessionId,{targetId:page.id,mode:"tab",expiresInMs:600000});
+        const liveUrl=liveView?.devtoolsFrontendUrl||page.devtoolsFrontendUrl;
         if(!liveUrl) throw new Error("Cloudflare did not return a Live View URL for this session.");
         return json({sessionId:session.sessionId,targetId:page.id,liveUrl,initialUrl:target.toString()});
       } catch(error) {
