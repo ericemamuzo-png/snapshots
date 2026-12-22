@@ -217,12 +217,14 @@ export async function captureBrowserUseStandalone(env, url, width, height, scale
 
 export async function streamBrowserUseRecording(env, sessionId, targetId, width, height, scale, duration, autoScroll, onFrame) {
   let connection;
+  let frameDelivery=Promise.resolve();
   try {
     connection = await connectBrowserUseSession(env, sessionId, targetId, message => {
       if (message.method !== "Page.screencastFrame") return;
       const params = message.params || {};
-      if (params.data) onFrame(params.data);
-      if (params.sessionId) connection?.send("Page.screencastFrameAck", { sessionId: params.sessionId }).catch(() => {});
+      const acknowledge=()=>params.sessionId?connection?.send("Page.screencastFrameAck",{sessionId:params.sessionId}).catch(()=>{}):undefined;
+      if(params.data) frameDelivery=frameDelivery.then(()=>onFrame(params.data)).then(acknowledge,()=>{try{connection?.socket.close();}catch{}});
+      else acknowledge();
     });
     await connection.send("Page.enable");
     await connection.send("Emulation.setDeviceMetricsOverride", {
@@ -335,6 +337,7 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
     }
     if (!scrollCompleted) await new Promise(resolve => setTimeout(resolve, durationMs));
     await connection.send("Page.stopScreencast").catch(() => {});
+    await frameDelivery;
   } finally {
     try { connection?.socket.close(); } catch {}
   }
