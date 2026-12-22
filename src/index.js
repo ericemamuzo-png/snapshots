@@ -257,7 +257,8 @@ async function captureSegments(target, width, height, scale, env) {
     await send("Runtime.evaluate",{expression:"for(const el of [document.documentElement,document.body]){if(el){el.style.setProperty(\"scroll-behavior\",\"auto\",\"important\");el.style.setProperty(\"scroll-snap-type\",\"none\",\"important\");el.style.setProperty(\"overflow-anchor\",\"none\",\"important\");}}"});
     const metrics=await send("Page.getLayoutMetrics");
     const pageHeight=Math.ceil(metrics.cssContentSize?.height||metrics.contentSize?.height||height);
-    const count=Math.min(50,Math.max(1,Math.ceil(pageHeight/height)));
+    if(pageHeight>height*50)throw new Error("This page is too long to split into the 50-image limit. Increase the viewport height.");
+    const count=Math.max(1,Math.ceil(pageHeight/height));
     const files=[];
     for(let i=0;i<count;i++){
       const y=i*height;
@@ -268,9 +269,7 @@ async function captureSegments(target, width, height, scale, env) {
       const raw=atob(shot.data), bytes=new Uint8Array(raw.length);
       for(let j=0;j<raw.length;j++)bytes[j]=raw.charCodeAt(j);
       files.push({name:"screenshot-"+String(i+1).padStart(2,"0")+".png",data:bytes});
-      if(i===count-1)break;
     }
-    if(pageHeight>height*50)throw new Error("This page is too long to split into the 50-image limit. Increase the viewport height.");
     return makeZip(files);
   }finally{try{socket?.close();}catch{} await env.BROWSER.closeSession(sessionId).catch(()=>{});}
 }
