@@ -555,7 +555,7 @@ export default {
       if(typeof body.sessionId!=="string"||typeof body.targetId!=="string") return json({error:"Open an interactive browser first."},400);
       let target; try { target=validateTarget(body.url||""); } catch(error) { return json({error:error.message},400); }
       try {
-        const bytes=await captureBrowserUsePage(env,body.sessionId,body.targetId,body.fullPage===true);
+        const bytes=await captureBrowserUsePage(env,body.sessionId,body.targetId,Number(body.width),Number(body.height),Number(body.scale),body.fullPage===true);
         const host=target.hostname.replace(/[^a-z0-9.-]/gi,"-")||"website";
         return new Response(bytes,{headers:{"Content-Type":"image/png","Content-Disposition":'attachment; filename="'+host+'-interactive-snapshot.png"',"Cache-Control":"no-store"}});
       } catch(error) { return json({error:"Interactive screenshot failed.",detail:String(error?.message||error)},502); }
