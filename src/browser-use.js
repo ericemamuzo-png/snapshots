@@ -1,0 +1,209 @@
+const API = "https://api.browser-use.com/api/v4";
+
+async function api(env, path, options = {}) {
+  if (!env.BROWSER_USE_API_KEY) throw new Error("Browser Use is not configured on this deployment.");
+  const response = await fetch(API + path, {
+    method: options.method || "GET",
+    headers: {
+      "X-Browser-Use-API-Key": env.BROWSER_USE_API_KEY,
+      "Content-Type": "application/json",
+    },
+    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = typeof data.detail === "string" ? data.detail
+      : typeof data.message === "string" ? data.message
+      : "Browser Use returned HTTP " + response.status + ".";
+    throw new Error("Browser provider: " + detail);
+  }
+  return data;
+}
+
+function discoveryUrl(cdpUrl) {
+  const url = new URL(cdpUrl);
+  url.protocol = "https:";
+  url.pathname = "/json/list";
+  url.hash = "";
+  return url;
+}
+
+async function getPageTarget(cdpUrl, targetId = null) {
+  const response = await fetch(discoveryUrl(cdpUrl));
+  if (!response.ok) throw new Error("Browser Use tab discovery failed (HTTP " + response.status + ").");
+  const targets = await response.json();
+  if (!Array.isArray(targets)) throw new Error("Browser Use returned an invalid tab list.");
+  const page = targets.find(item => item.type === "page" && item.webSocketDebuggerUrl && (!targetId || item.id === targetId));
+  if (!page) throw new Error(targetId ? "The selected browser tab is no longer available." : "Browser Use did not provide a controllable page tab.");
+  return page;
+}
+
+async function connectTarget(webSocketDebuggerUrl) {
+  const endpoint = new URL(webSocketDebuggerUrl);
+  endpoint.protocol = "https:";
+  const response = await fetch(endpoint, { headers: { Upgrade: "websocket" } });
+  if (!response.webSocket) {
+    let detail = "";
+    try { detail = (await response.text()).slice(0, 300); } catch {}
+    throw new Error("Browser control connection failed (HTTP " + response.status + ")." + (detail ? " " + detail : ""));
+  }
+  const socket = response.webSocket;
+  socket.accept();
+  let nextId = 0;
+  const pending = new Map();
+  socket.addEventListener("message", event => {
+    let message;
+    try { message = JSON.parse(String(event.data)); } catch { return; }
+    if (!message.id || !pending.has(message.id)) return;
+    const item = pending.get(message.id);
+    pending.delete(message.id);
+    clearTimeout(item.timer);
+    if (message.error) item.reject(new Error(message.error.message || "Browser command failed."));
+    else item.resolve(message.result || {});
+  });
+  socket.addEventListener("close", () => {
+    for (const item of pending.values()) {
+      clearTimeout(item.timer);
+      item.reject(new Error("Browser control connection closed."));
+    }
+    pending.clear();
+  });
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++nextId;
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error("Browser command timed out: " + method));
+    }, 15000);
+    pending.set(id, { resolve, reject, timer });
+    try { socket.send(JSON.stringify({ id, method, params })); }
+    catch (error) {
+      clearTimeout(timer);
+      pending.delete(id);
+      reject(error);
+    }
+  });
+  return { socket, send };
+}
+
+export async function createBrowserUseSession(env, width, height, scale, initialUrl) {
+  const session = await api(env, "/browsers", {
+    method: "POST",
+    body: {
+      timeout: 20,
+      browserScreenWidth: width,
+      browserScreenHeight: height,
+      allowResizing: true,
+      enableRecording: false,
+      metadata: { product: "snapshots", workflow: "interactive" },
+    },
+  });
+  try {
+    if (!session.id || !session.cdpUrl || !session.liveUrl) {
+      throw new Error("Browser Use did not return the required session, control and live-view addresses. Check that the API key has full access.");
+    }
+    const page = await getPageTarget(session.cdpUrl);
+    const connection = await connectTarget(page.webSocketDebuggerUrl);
+    try {
+      await connection.send("Page.enable");
+      await connection.send("Emulation.setDeviceMetricsOverride", {
+        width, height, deviceScaleFactor: scale, mobile: width <= 600,
+        screenWidth: width, screenHeight: height,
+      });
+      if (width <= 600) {
+        await connection.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+      }
+      await connection.send("Page.navigate", { url: initialUrl });
+      await new Promise(resolve => setTimeout(resolve, 1200));
+    } finally {
+      try { connection.socket.close(); } catch {}
+    }
+    return { sessionId: session.id, targetId: page.id, liveUrl: session.liveUrl, initialUrl };
+  } catch (error) {
+    await stopBrowserUseSession(env, session.id).catch(() => {});
+    throw error;
+  }
+}
+
+export async function connectBrowserUseSession(env, sessionId, targetId) {
+  if (typeof sessionId !== "string" || !/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error("Invalid browser session.");
+  const session = await api(env, "/browsers/" + encodeURIComponent(sessionId));
+  if (!["active", "running"].includes(String(session.status || "").toLowerCase()) || !session.cdpUrl) {
+    throw new Error("Browser session is not active (provider status: " + String(session.status || "unknown") + "). Open the website again.");
+  }
+  const page = await getPageTarget(session.cdpUrl, targetId);
+  return connectTarget(page.webSocketDebuggerUrl);
+}
+
+export async function captureBrowserUsePage(env, sessionId, targetId, fullPage = false) {
+  const connection = await connectBrowserUseSession(env, sessionId, targetId);
+  try {
+    await connection.send("Page.enable");
+    const params = { format: "png", fromSurface: true, captureBeyondViewport: fullPage };
+    if (fullPage) {
+      const metrics = await connection.send("Page.getLayoutMetrics");
+      const size = metrics.cssContentSize || metrics.contentSize;
+      if (size?.width && size?.height) params.clip = { x: 0, y: 0, width: size.width, height: size.height, scale: 1 };
+    }
+    const shot = await connection.send("Page.captureScreenshot", params);
+    if (!shot.data) throw new Error("Browser Use returned an empty screenshot.");
+    const raw = atob(shot.data);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    return bytes;
+  } finally {
+    try { connection.socket.close(); } catch {}
+  }
+}
+
+export async function stopBrowserUseSession(env, sessionId) {
+  if (typeof sessionId !== "string" || !/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error("Invalid browser session.");
+  await api(env, "/browsers/" + encodeURIComponent(sessionId), {
+    method: "PATCH",
+    body: { action: "stop" },
+  });
+}
+
+export async function captureBrowserUseStandalone(env, url, width, height, scale, fullPage = false) {
+  const session = await api(env, "/browsers", {
+    method: "POST",
+    body: {
+      timeout: 5,
+      browserScreenWidth: width,
+      browserScreenHeight: height,
+      allowResizing: true,
+      enableRecording: false,
+      metadata: { product: "snapshots", workflow: "single-capture" },
+    },
+  });
+  try {
+    if (!session.id || !session.cdpUrl) throw new Error("Browser Use did not return a controllable browser session.");
+    const page = await getPageTarget(session.cdpUrl);
+    const connection = await connectTarget(page.webSocketDebuggerUrl);
+    try {
+      await connection.send("Page.enable");
+      await connection.send("Emulation.setDeviceMetricsOverride", {
+        width, height, deviceScaleFactor: scale, mobile: width <= 600,
+        screenWidth: width, screenHeight: height,
+      });
+      if (width <= 600) await connection.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+      await connection.send("Page.navigate", { url: url.toString() });
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      const params = { format: "png", fromSurface: true, captureBeyondViewport: fullPage };
+      if (fullPage) {
+        const metrics = await connection.send("Page.getLayoutMetrics");
+        const size = metrics.cssContentSize || metrics.contentSize;
+        if (size?.width && size?.height) params.clip = { x: 0, y: 0, width: size.width, height: size.height, scale: 1 };
+      }
+      const shot = await connection.send("Page.captureScreenshot", params);
+      if (!shot.data) throw new Error("Browser Use returned an empty screenshot.");
+      const raw = atob(shot.data);
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      return bytes;
+    } finally {
+      try { connection.socket.close(); } catch {}
+    }
+  } finally {
+    await stopBrowserUseSession(env, session.id).catch(() => {});
+  }
+}
