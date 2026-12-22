@@ -493,13 +493,16 @@ export default {
         const upgrade=await connection.webSocket.fetch("http://host",{headers:{Upgrade:"websocket"}});
         if(!upgrade.webSocket) throw new Error("Browser Run did not return a CDP WebSocket.");
         const socket=upgrade.webSocket; socket.accept();
-        const result=await new Promise((resolve,reject)=>{
-          const id=1,timer=setTimeout(()=>reject(new Error("Browser navigation timed out.")),20000);
-          socket.addEventListener("message",event=>{let msg;try{msg=JSON.parse(String(event.data));}catch{return;}if(msg.id!==id)return;clearTimeout(timer);if(msg.error)reject(new Error(msg.error.message||"Navigation failed."));else resolve(msg.result||{});});
-          socket.send(JSON.stringify({id,method:"Emulation.setDeviceMetricsOverride",params:{width,height,deviceScaleFactor:scale,mobile:width<=600,screenWidth:width,screenHeight:height}}));
-          socket.send(JSON.stringify({id:2,method:"Page.enable"}));
-          socket.send(JSON.stringify({id:3,method:"Page.navigate",params:{url:target.toString()}}));
+        let commandId=0;const pending=new Map();
+        const send=(method,params={})=>new Promise((resolve,reject)=>{
+          const id=++commandId,timer=setTimeout(()=>{pending.delete(id);reject(new Error("Browser command timed out: "+method));},20000);
+          pending.set(id,{resolve,reject,timer});socket.send(JSON.stringify({id,method,params}));
         });
+        socket.addEventListener("message",event=>{let msg;try{msg=JSON.parse(String(event.data));}catch{return;}const item=pending.get(msg.id);if(!item)return;pending.delete(msg.id);clearTimeout(item.timer);msg.error?item.reject(new Error(msg.error.message||"Browser command failed.")):item.resolve(msg.result||{});});
+        await send("Page.enable");
+        await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:scale,mobile:width<=600,screenWidth:width,screenHeight:height});
+        await send("Page.navigate",{url:target.toString()});
+        await new Promise(resolve=>setTimeout(resolve,1200));
         try{socket.close();}catch{}
         const liveUrl=page.devtoolsFrontendUrl;
         if(!liveUrl) throw new Error("Cloudflare did not return a Live View URL for this session.");
