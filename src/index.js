@@ -161,14 +161,13 @@ export default {
     }
     if (url.pathname === "/health") return json({ service: "Snapshots", status: "ready" });
 
-    // TEMPORARY: fixed-target screencast test using the documented Browser Run CDP WebSocket.
-    if (url.pathname === "/__cdp_frame_probe_c31a" && request.method === "GET") {
-      if (url.searchParams.get("key") !== "cdp-frame-probe-2026-12-22-1e8c") return json({ error: "Not found" }, 404);
+    // TEMPORARY: fixed-target native MP4 test over the documented Browser Run CDP WebSocket.
+    if (url.pathname === "/__native_mp4_probe_6d20" && request.method === "GET") {
+      if (url.searchParams.get("key") !== "native-mp4-probe-2026-12-22-0c7b") return json({ error: "Not found" }, 404);
       let sessionId;
       let socket;
       let nextId = 0;
       const pending = new Map();
-      const frames = [];
       try {
         const session = await env.BROWSER.acquire({ targets: true, keepAlive: 60000 });
         sessionId = session.sessionId;
@@ -181,11 +180,6 @@ export default {
         socket.accept();
         socket.addEventListener("message", event => {
           const msg = JSON.parse(String(event.data));
-          if (msg.method === "Page.screencastFrame") {
-            const p = msg.params || {};
-            if (frames.length < 10) frames.push({ dataLength: p.data?.length || 0, metadata: p.metadata || {} });
-            send("Page.screencastFrameAck", { sessionId: p.sessionId }).catch(() => {});
-          }
           if (msg.id && pending.has(msg.id)) {
             const item = pending.get(msg.id); pending.delete(msg.id); clearTimeout(item.timer);
             if (msg.error) item.reject(new Error(msg.error.message)); else item.resolve(msg.result || {});
@@ -203,14 +197,19 @@ export default {
             socket.send(JSON.stringify({ id, method, params }));
           });
         }
-        await send("Page.enable");
-        await send("Page.startScreencast", { format: "jpeg", quality: 55, maxWidth: 640, maxHeight: 360, everyNthFrame: 2 });
+        const started = await send("Page.startScreenRecording", { audio: false, maxWidth: 960, maxHeight: 540, frameRate: 12 });
         await send("Page.navigate", { url: "https://the-kings-empire.vercel.app/properties.html" });
-        await new Promise(resolve => setTimeout(resolve, 6000));
-        await send("Page.stopScreencast");
-        return json({ sessionAcquired: true, targetId: pageTarget.id, framesReceived: frames.length, frames });
+        await new Promise(resolve => setTimeout(resolve, 4500));
+        const stopped = await send("Page.stopScreenRecording");
+        const handle = stopped.stream;
+        if (!handle) return json({ started, stopped, error: "No recording stream returned" });
+        const chunk = await send("IO.read", { handle, size: 256 });
+        const raw = chunk.base64Encoded ? Uint8Array.from(atob(chunk.data), c => c.charCodeAt(0)) : Uint8Array.from(chunk.data, c => c.charCodeAt(0));
+        const ascii = Array.from(raw.slice(0, 48), n => n >= 32 && n <= 126 ? String.fromCharCode(n) : ".").join("");
+        await send("IO.close", { handle }).catch(() => {});
+        return json({ started, stopped, sampleBytes: raw.length, base64Encoded: !!chunk.base64Encoded, eof: !!chunk.eof, firstBytesAscii: ascii, firstBytesHex: Array.from(raw.slice(0, 16), n => n.toString(16).padStart(2,"0")).join("") });
       } catch (error) {
-        return json({ error: "Direct CDP screencast probe failed", detail: String(error?.message || error), framesReceived: frames.length, frames });
+        return json({ error: "Native MP4 probe failed", detail: String(error?.message || error) }, 502);
       } finally {
         try { socket?.close(); } catch {}
         if (sessionId) await env.BROWSER.closeSession(sessionId).catch(() => {});
