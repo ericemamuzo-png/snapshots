@@ -87,6 +87,7 @@ const login=$('login'),app=$('app'),logout=$('logout');
 async function check(){try{const r=await fetch('/api/session');const d=await r.json();login.hidden=!!d.authenticated;app.hidden=!d.authenticated;logout.hidden=!d.authenticated;}catch{login.hidden=false;app.hidden=true;}}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginBtn').disabled=true;$('loginStatus').textContent='Signing in…';try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('password').value})});const d=await r.json();if(!r.ok)throw Error(d.error||'Sign-in failed');$('password').value='';$('loginStatus').textContent='';await check();}catch(err){$('loginStatus').textContent=err.message;}finally{$('loginBtn').disabled=false;}});
 logout.addEventListener('click',async()=>{await fetch('/api/logout',{method:'POST'});$('preview').style.display='none';await check();});
+$('fullPage').addEventListener('change',()=>{if($('fullPage').checked)$('splitPage').checked=false;});$('splitPage').addEventListener('change',()=>{if($('splitPage').checked)$('fullPage').checked=false;});
 const presets={mobile:[390,844],tablet:[820,1180],desktop:[1440,1000]};
 document.querySelectorAll('[data-preset]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-preset]').forEach(x=>x.classList.toggle('active',x===b));const d=presets[b.dataset.preset];$('width').value=d[0];$('height').value=d[1];}));
 $('width').addEventListener('input',()=>document.querySelectorAll('[data-preset]').forEach(x=>x.classList.remove('active')));
@@ -253,12 +254,13 @@ async function captureSegments(target, width, height, scale, env) {
     await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:scale,mobile:width<=600,screenWidth:width,screenHeight:height});
     await send("Page.navigate",{url:target.toString()});
     await new Promise(r=>setTimeout(r,1600));
+    await send("Runtime.evaluate",{expression:"for(const el of [document.documentElement,document.body]){if(el){el.style.setProperty(\"scroll-behavior\",\"auto\",\"important\");el.style.setProperty(\"scroll-snap-type\",\"none\",\"important\");el.style.setProperty(\"overflow-anchor\",\"none\",\"important\");}}"});
     const metrics=await send("Page.getLayoutMetrics");
     const pageHeight=Math.ceil(metrics.cssContentSize?.height||metrics.contentSize?.height||height);
     const count=Math.min(50,Math.max(1,Math.ceil(pageHeight/height)));
     const files=[];
     for(let i=0;i<count;i++){
-      const y=Math.min(i*height,Math.max(0,pageHeight-height));
+      const y=i*height;
       await send("Runtime.evaluate",{expression:"window.scrollTo(0,"+y+")"});
       await new Promise(r=>setTimeout(r,220));
       const shot=await send("Page.captureScreenshot",{format:"png",fromSurface:true,captureBeyondViewport:false});
