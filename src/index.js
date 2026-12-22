@@ -61,7 +61,7 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
  </div><footer class="made-by">A focused utility, made by <img src="/brand/christoway-logo.webp" alt="Christo Way"> Christo Way</footer>
 </section>
 <section id="aboutPage" class="info-page"><button class="back-link" data-back>← Back</button><h1>About Snapshots</h1><p>Snapshots is a private website-capture utility created by Christo Way. It helps you capture website screenshots at selected viewport sizes, split long pages into separate images, and record short MP4 walkthroughs.</p><p>It is designed to keep the workflow straightforward: enter a website address, choose your viewport and capture method, then save the result.</p><p><strong>Snapshots is currently private.</strong> Dashboard access requires a password.</p></section>
-<section id="faqPage" class="info-page"><button class="back-link" data-back>← Back</button><h1>Frequently asked questions</h1><h2>Is Snapshots publicly available?</h2><p>No. It is currently private and requires an access password.</p><h2>What can I capture?</h2><p>You can save a standard screenshot, a full-page screenshot, or separate viewport-sized screenshots packaged in a ZIP file.</p><h2>Can I record a website?</h2><p>Yes. Snapshots can record a short, silent MP4 walkthrough, with optional automatic scrolling.</p><h2>Does it work on mobile?</h2><p>Yes. The interface is responsive and can be installed from a supported browser when the install option is available.</p><h2>Who made Snapshots?</h2><p>Snapshots was made by Christo Way.</p></section>
+<section id="faqPage" class="info-page"><button class="back-link" data-back>← Back</button><h1>Frequently asked questions</h1><h2>Is Snapshots publicly available?</h2><p>No. It is currently private and requires an access password.</p><h2>What screenshot options are available?</h2><p>You can capture the full webpage as one image, capture only the currently visible screen, or split a long page into separate viewport-sized screenshots saved together in a ZIP file. When using the interactive browser, the visible-screen capture uses the exact page position you have scrolled to.</p><h2>How does screen recording work?</h2><p>Choose a recording duration and use the single Record screen button. If Allow automatic scrolling is turned off, Snapshots records only the screen currently visible in the interactive browser. If it is turned on, recording begins from your current scroll position and automatically moves down to the end of the page. The recording is a silent MP4 video.</p><h2>How do I capture a particular section?</h2><p>Open the interactive browser, scroll normally to the section you want, then return to Snapshots without closing the browser tab. Choose Capture only this screen for a still image, or turn off Allow automatic scrolling and press Record screen for a video of that visible section.</p><h2>Does it work on mobile?</h2><p>Yes. The interface is responsive and can be installed from a supported browser when the install option is available.</p><h2>Who made Snapshots?</h2><p>Snapshots was made by Christo Way.</p></section>
 <main class="app-shell" id="appShell" hidden>
 <header><div class="brand"><img src="/brand/snapshots-icon-192.png" alt="Snapshots app icon"><span class="brand-title">SNAPSHOTS <small>/ by Christo Way</small></span></div><button id="logout" class="secondary" hidden>Sign out</button></header>
 <section id="login" class="panel" hidden><h1>Private dashboard</h1><p class="sub">Sign in to use your screenshot service.</p>
@@ -94,11 +94,9 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 <div class="recording-controls">
 <label for="recordDuration">Screen recording duration</label>
 <select id="recordDuration"><option value="5">5 seconds</option><option value="10" selected>10 seconds</option><option value="15">15 seconds</option><option value="20">20 seconds</option></select>
-<div class="small" style="margin-top:4px">Choose whether to record only the visible screen or continue from your current browser position to the bottom of the page.</div>
-<div class="capture-actions">
-<button type="button" class="secondary" id="recordScreenBtn">Record only this screen</button>
-<button type="button" class="secondary" id="recordDownBtn">Record from this position to the end</button>
-</div>
+<div class="options" style="margin:12px 0 8px"><label><input id="autoScroll" type="checkbox" checked> Allow automatic scrolling</label></div>
+<div class="small" style="margin-top:4px">Turn this on to record from your current browser position down to the end. Turn it off to record only the screen currently visible.</div>
+<button type="button" class="secondary" id="recordBtn" style="width:100%;height:46px;margin-top:12px;font-weight:600">Record screen</button>
 <div class="status" id="recordStatus" role="status"></div>
 <div class="video-preview" id="videoPreview" style="display:none"><strong>Recording ready</strong><div id="videoMeta" class="small"></div><video id="recordedVideo" controls playsinline></video><div class="video-actions"><a id="videoDownload" class="secondary" download="website-recording.mp4">Save MP4</a><button type="button" id="convertBtn" class="secondary">Prepare Android-compatible MP4</button></div><div class="small" id="convertStatus"></div></div>
 </div>
@@ -165,7 +163,7 @@ $('closeBrowseBtn').addEventListener('click',async()=>{
  try{const r=await fetch('/api/browse-close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(activeBrowserSession)});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not close session.');activeBrowserSession=null;$('browseStatus').textContent='Browser session closed.';}
  catch(err){$('browseStatus').textContent=err.message;btn.disabled=false;}
 });
-$('captureForm').addEventListener('submit',async e=>{e.preventDefault();const btn=$('captureBtn');btn.disabled=true;btn.textContent='Capturing…';$('status').textContent='Opening the website and rendering its page…';$('preview').style.display='none';try{const split=$('splitPage').checked;const useInteractive=!!activeBrowserSession;const endpoint=useInteractive?(split?'/api/capture-current-split':'/api/capture-current'):(split?'/api/capture-split':'/api/capture');const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('url').value,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value),fullPage:$('fullPage').checked,...(useInteractive?activeBrowserSession:{})})});if(!r.ok){let m='Capture failed';try{m=(await r.json()).error||m;}catch{}throw Error(m);}const blob=await r.blob();const objectUrl=URL.createObjectURL(blob);if(split){if(!blob.type.includes('zip'))throw Error('The server did not return a ZIP archive.');const a=document.createElement('a');a.href=objectUrl;a.download=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-')+'-screenshots.zip';a.click();$('status').textContent='Separate screenshots downloaded as a ZIP archive.';}else{if(!blob.type.includes('image/png'))throw Error('The server did not return a PNG image.');$('shot').src=objectUrl;$('download').href=objectUrl;$('download').download=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-')+'-snapshot.png';$('meta').textContent=$('width').value+' × '+$('height').value+' px viewport · '+(blob.size/1024).toFixed(1)+' KB PNG';$('preview').style.display='block';$('status').textContent='Capture completed.';}}catch(err){$('status').textContent=err.message;if(err.message==='Unauthorized')await check();}finally{btn.disabled=false;btn.textContent='Capture screenshot';}});
+$('captureForm').addEventListener('submit',e=>e.preventDefault());
 let lastVideoUrl=null;
 let convertedVideoUrl=null;
 function supportedH264Mp4Type(){
@@ -220,10 +218,10 @@ $('convertBtn').addEventListener('click',async()=>{
     btn.disabled=false;
   }
 });
-async function runRecording(autoScroll){
- const btn=autoScroll?$('recordDownBtn'):$('recordScreenBtn'),buttons=[$('recordDownBtn'),$('recordScreenBtn')];
+async function runRecording(){
+ const autoScroll=$('autoScroll').checked,btn=$('recordBtn');
  if(!$('url').value){$('recordStatus').textContent='Enter a website URL first.';$('url').focus();return;}
- buttons.forEach(x=>x.disabled=true);btn.textContent='Recording…';$('recordStatus').textContent=activeBrowserSession?(autoScroll?'Recording from your current browser position to the bottom…':'Recording only the current visible screen…'):'Opening the website and recording…';$('videoPreview').style.display='none';
+ btn.disabled=true;btn.textContent='Recording…';$('recordStatus').textContent=activeBrowserSession?(autoScroll?'Recording from your current browser position to the bottom…':'Recording only the current visible screen…'):'Opening the website and recording…';$('videoPreview').style.display='none';
  try{
   const r=await fetch('/api/record',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('url').value,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value),duration:Number($('recordDuration').value),autoScroll,...(activeBrowserSession||{})})});
   if(!r.ok){let m='Screen recording failed';try{const d=await r.json();m=d.detail?(d.error||m)+': '+String(d.detail).slice(0,500):(d.error||m);}catch{}throw Error(m);}
@@ -234,10 +232,9 @@ async function runRecording(autoScroll){
   $('videoMeta').textContent=$('recordDuration').value+' seconds · '+(blob.size/1024).toFixed(1)+' KB · MP4 video (silent)';
   $('videoPreview').style.display='block';$('recordStatus').textContent='Recording completed.';$('convertStatus').textContent=supportedH264Mp4Type()&&typeof $('recordedVideo').captureStream==='function'?'H.264 export is available on this browser.':'H.264 export is not available in this browser; original AV1 recording is unchanged.';$('convertBtn').disabled=!supportedH264Mp4Type()||typeof $('recordedVideo').captureStream!=='function';$('convertBtn').textContent='Prepare Android-compatible MP4';
  }catch(err){$('recordStatus').textContent=err.message;if(err.message==='Unauthorized')await check();}
- finally{buttons.forEach(x=>x.disabled=false);$('recordScreenBtn').textContent='Record only this screen';$('recordDownBtn').textContent='Record from this position to the end';}
+ finally{btn.disabled=false;btn.textContent='Record screen';}
 }
-$('recordScreenBtn').addEventListener('click',()=>runRecording(false));
-$('recordDownBtn').addEventListener('click',()=>runRecording(true));
+$('recordBtn').addEventListener('click',runRecording);
 $('again').addEventListener('click',()=>$('url').focus());
 if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));}
 check();
