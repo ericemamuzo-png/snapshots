@@ -135,10 +135,14 @@ export async function connectBrowserUseSession(env, sessionId, targetId) {
   return connectTarget(page.webSocketDebuggerUrl);
 }
 
-export async function captureBrowserUsePage(env, sessionId, targetId, fullPage = false) {
+export async function captureBrowserUsePage(env, sessionId, targetId, width, height, scale, fullPage = false) {
   const connection = await connectBrowserUseSession(env, sessionId, targetId);
   try {
     await connection.send("Page.enable");
+    await connection.send("Emulation.setDeviceMetricsOverride", {
+      width, height, deviceScaleFactor: scale, mobile: width <= 600,
+      screenWidth: width, screenHeight: height,
+    });
     const params = { format: "png", fromSurface: true, captureBeyondViewport: fullPage };
     if (fullPage) {
       const metrics = await connection.send("Page.getLayoutMetrics");
