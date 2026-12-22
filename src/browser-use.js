@@ -232,10 +232,10 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
     const effectiveScale = Math.min(scale, 4096 / width, 4096 / height);
     await connection.send("Page.startScreencast", {
       format: "jpeg",
-      quality: 82,
+      quality: 78,
       maxWidth: Math.max(320, Math.floor(width * effectiveScale)),
       maxHeight: Math.max(320, Math.floor(height * effectiveScale)),
-      everyNthFrame: 2,
+      everyNthFrame: 1,
     });
     const durationMs = duration * 1000;
     if (autoScroll) {
