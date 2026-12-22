@@ -16,7 +16,7 @@ jobs:
           python-version: '3.12'
       - name: Download the three public Google Drive assets
         run: |
-          python -m pip install --quiet requests pillow
+          python -m pip install --quiet requests pillow beautifulsoup4
           python - <<'PY'
           import io, os, requests
           from PIL import Image
