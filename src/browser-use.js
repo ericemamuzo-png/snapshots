@@ -35,6 +35,7 @@ export async function createBrowserUseSession(env, width, height, scale, initial
     method: "POST",
     body: {
       timeout: 20,
+      proxyCountryCode: null,
       browserScreenWidth: width,
       browserScreenHeight: height,
       allowResizing: false,
@@ -54,6 +55,7 @@ export async function createBrowserUseSession(env, width, height, scale, initial
       });
       if (width <= 600) await connection.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
       await connection.send("Page.navigate", { url: initialUrl });
+      await new Promise(resolve => setTimeout(resolve, 1400));
     } finally {
       connection.socket.close();
     }
