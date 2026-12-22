@@ -157,12 +157,6 @@ function connectBrowserView(){
  catch(error){$('browserViewerStatus').textContent='Live view unavailable: '+String(error.message||error);}
 }
 $('closeBrowserView').addEventListener('click',closeBrowserView);
-const viewCanvas=$('browserViewerCanvas'),viewStage=$('browserViewerStage');
-function viewCoords(e){const r=viewCanvas.getBoundingClientRect();return {x:Math.max(0,Math.min(Number($('width').value),(e.clientX-r.left)*Number($('width').value)/r.width)),y:Math.max(0,Math.min(Number($('height').value),(e.clientY-r.top)*Number($('height').value)/r.height))};}
-viewStage.addEventListener('pointerdown',e=>{if(!browserViewSocket||browserViewSocket.readyState!==WebSocket.OPEN)return;e.preventDefault();browserPointerDown=true;viewStage.setPointerCapture(e.pointerId);const p=viewCoords(e);sendBrowserTouch('touchStart',p.x,p.y);});
-viewStage.addEventListener('pointermove',e=>{if(!browserPointerDown)return;e.preventDefault();const now=performance.now();if(now-lastTouchSent<22)return;lastTouchSent=now;const p=viewCoords(e);sendBrowserTouch('touchMove',p.x,p.y);});
-function endBrowserPointer(){if(browserPointerDown){browserPointerDown=false;sendBrowserTouch('touchEnd',0,0);}}
-viewStage.addEventListener('pointerup',endBrowserPointer);viewStage.addEventListener('pointercancel',endBrowserPointer);
 $('browseBtn').addEventListener('click',async()=>{
  const raw=$('browseUrl').value.trim()||$('url').value.trim();if(!raw){$('browseStatus').textContent='Enter a website URL first.';$('browseUrl').focus();return;}
  const btn=$('browseBtn');btn.disabled=true;btn.textContent='Starting browser…';$('browseStatus').textContent='Starting a private browser session…';
