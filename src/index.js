@@ -74,7 +74,7 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 <label for="browseUrl">Website to browse</label><input id="browseUrl" type="url" placeholder="https://example.com">
 <div class="video-actions" style="margin-top:10px"><button type="button" class="secondary" id="browseBtn">Open interactive browser</button><button type="button" class="secondary" id="closeBrowseBtn" disabled>Close browser session</button></div>
 <div class="status" id="browseStatus" role="status">No interactive browser session open.</div>
-<div class="small">Scroll up or down in the browser tab. When you return here, Capture screenshot saves the visible screen at your stopping point. Record with auto-scroll off to record that view only, or leave it on to record downward from your current position.</div>
+<div class="small">Drag the website up or down in the live view to scroll. Capture screenshot saves the visible screen at your stopping point. Record with auto-scroll off to record that view only, or leave it on to record downward from your current position.</div>
 </section>
 <form id="captureForm">
 <label for="url">Website URL</label><input id="url" type="url" placeholder="https://example.com" required>
@@ -106,6 +106,7 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 </div><p class="small">Only capture websites you are authorized to access. Private and local network addresses are blocked.</p></section>
 </main>
 <nav class="site-menu" id="siteMenu" aria-hidden="true"><a href="/about" data-page="about">About Snapshots</a><a href="/faq" data-page="faq">Frequently asked questions</a><button type="button" id="logout" class="secondary" style="width:100%;text-align:left;margin-top:5px">Sign out</button></nav>
+<div class="browser-viewer" id="browserViewer" hidden><div class="browser-viewer-bar"><strong>SNAPSHOTS · LIVE WEBSITE</strong><button type="button" id="closeBrowserView">Done</button></div><div class="browser-viewer-stage" id="browserViewerStage"><canvas id="browserViewerCanvas" width="390" height="844"></canvas><div class="browser-viewer-hint">Drag to scroll the website</div></div><div class="browser-viewer-status" id="browserViewerStatus">Connecting to private browser…</div></div>
 <script>
 const $=id=>document.getElementById(id);
 const welcome=$('welcome'),aboutPage=$('aboutPage'),faqPage=$('faqPage'),appShell=$('appShell');
@@ -149,23 +150,32 @@ async function runCapture(mode){
 $('captureFullBtn').addEventListener('click',()=>runCapture('full'));
 $('captureScreenBtn').addEventListener('click',()=>runCapture('screen'));
 $('captureSplitBtn').addEventListener('click',()=>runCapture('split'));
+let browserViewSocket=null, browserPointerDown=false, lastTouchSent=0;
+function closeBrowserView(){if(browserViewSocket){try{browserViewSocket.close();}catch{}browserViewSocket=null;}$('browserViewer').hidden=true;document.body.style.overflow='';}
+function sendBrowserTouch(type,x,y){if(!browserViewSocket||browserViewSocket.readyState!==WebSocket.OPEN)return;const points=type==='touchEnd'?[]:[{x,y,id:1,radiusX:1,radiusY:1,force:1}];browserViewSocket.send(JSON.stringify({type:'touch',eventType:type,touchPoints:points}));}
+$('closeBrowserView').addEventListener('click',closeBrowserView);
+const viewCanvas=$('browserViewerCanvas'),viewStage=$('browserViewerStage');
+function viewCoords(e){const r=viewCanvas.getBoundingClientRect();return {x:Math.max(0,Math.min(Number($('width').value),(e.clientX-r.left)*Number($('width').value)/r.width)),y:Math.max(0,Math.min(Number($('height').value),(e.clientY-r.top)*Number($('height').value)/r.height))};}
+viewStage.addEventListener('pointerdown',e=>{if(!browserViewSocket||browserViewSocket.readyState!==WebSocket.OPEN)return;e.preventDefault();browserPointerDown=true;viewStage.setPointerCapture(e.pointerId);const p=viewCoords(e);sendBrowserTouch('touchStart',p.x,p.y);});
+viewStage.addEventListener('pointermove',e=>{if(!browserPointerDown)return;e.preventDefault();const now=performance.now();if(now-lastTouchSent<22)return;lastTouchSent=now;const p=viewCoords(e);sendBrowserTouch('touchMove',p.x,p.y);});
+function endBrowserPointer(){if(browserPointerDown){browserPointerDown=false;sendBrowserTouch('touchEnd',0,0);}}
+viewStage.addEventListener('pointerup',endBrowserPointer);viewStage.addEventListener('pointercancel',endBrowserPointer);
+function connectBrowserView(){
+ closeBrowserView();$('browserViewer').hidden=false;document.body.style.overflow='hidden';$('browserViewerStatus').textContent='Connecting to private browser…';viewCanvas.width=Number($('width').value);viewCanvas.height=Number($('height').value);
+ const p=new URLSearchParams({sessionId:activeBrowserSession.sessionId,targetId:activeBrowserSession.targetId,width:$('width').value,height:$('height').value,scale:$('scale').value});
+ const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/api/browser-view?'+p.toString());browserViewSocket=ws;
+ ws.onmessage=e=>{let d;try{d=JSON.parse(e.data);}catch{return;}if(d.type==='ready'){$('browserViewerStatus').textContent='Connected · Drag the page to scroll';return;}if(d.type==='frame'){const img=new Image();img.onload=()=>{const c=viewCanvas.getContext('2d');if(viewCanvas.width!==img.naturalWidth||viewCanvas.height!==img.naturalHeight){viewCanvas.width=img.naturalWidth;viewCanvas.height=img.naturalHeight;}c.drawImage(img,0,0,viewCanvas.width,viewCanvas.height);};img.src='data:image/jpeg;base64,'+d.data;return;}if(d.type==='error')$('browserViewerStatus').textContent=d.message||'Live view error.';};
+ ws.onerror=()=>{$('browserViewerStatus').textContent='Live view connection failed.';};ws.onclose=()=>{if(browserViewSocket===ws){browserViewSocket=null;if(!$('browserViewer').hidden)$('browserViewerStatus').textContent='Live view disconnected.';}};
+}
 $('browseBtn').addEventListener('click',async()=>{
- const raw=$('browseUrl').value.trim()||$('url').value.trim();
- if(!raw){$('browseStatus').textContent='Enter a website URL first.';$('browseUrl').focus();return;}
- let tab=null;
- try{tab=window.open('about:blank','_blank');}catch{}
+ const raw=$('browseUrl').value.trim()||$('url').value.trim();if(!raw){$('browseStatus').textContent='Enter a website URL first.';$('browseUrl').focus();return;}
  const btn=$('browseBtn');btn.disabled=true;btn.textContent='Starting browser…';$('browseStatus').textContent='Starting a private browser session…';
- try{
-  const r=await fetch('/api/browse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:raw,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value)})});
-  const d=await r.json();if(!r.ok)throw Error(d.detail||d.error||'Could not start browser session.');
-  activeBrowserSession={sessionId:d.sessionId,targetId:d.targetId};
-  if(tab)tab.location.href=d.liveUrl;else window.open(d.liveUrl,'_blank','noopener');
-  $('url').value=raw;$('browseStatus').textContent='Browser ready. Dismiss any popups in the new tab, then return here to capture.';$('closeBrowseBtn').disabled=false;
- }catch(err){if(tab)tab.close();const detail=String(err.message||err);const retry=detail.match(/retryAfter[=: ]+([0-9]+)/i);if(/429|rate limit/i.test(detail)){const seconds=retry?Number(retry[1]):0;const wait=retry?Math.floor(seconds/3600)+'h '+Math.ceil((seconds%3600)/60)+'m':'the provider retry window';$('browseStatus').textContent='Cloudflare has temporarily rate-limited interactive browser sessions. Try again after '+wait+'. Other screenshot and recording tools may still work.';}else{$('browseStatus').textContent=detail;}}
- finally{btn.disabled=false;btn.textContent='Open interactive browser';}
+ try{const r=await fetch('/api/browse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:raw,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value)})});const d=await r.json();if(!r.ok)throw Error(d.detail||d.error||'Could not start browser session.');activeBrowserSession={sessionId:d.sessionId,targetId:d.targetId};$('url').value=raw;$('browseStatus').textContent='Browser ready. Website displayed inside Snapshots.';$('closeBrowseBtn').disabled=false;connectBrowserView();}
+ catch(err){$('browseStatus').textContent=String(err.message||err);}finally{btn.disabled=false;btn.textContent='Open interactive browser';}
 });
 $('closeBrowseBtn').addEventListener('click',async()=>{
  if(!activeBrowserSession)return;
+ closeBrowserView();
  const btn=$('closeBrowseBtn');btn.disabled=true;$('browseStatus').textContent='Closing browser session…';
  try{const r=await fetch('/api/browse-close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(activeBrowserSession)});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not close session.');activeBrowserSession=null;$('browseStatus').textContent='Browser session closed.';}
  catch(err){$('browseStatus').textContent=err.message;btn.disabled=false;}
@@ -647,6 +657,20 @@ export default {
         return new Response(bytes,{headers:{"Content-Type":"image/png","Content-Disposition":'attachment; filename="'+host+'-interactive-snapshot.png"',"Cache-Control":"no-store"}});
       } catch(error) { return json({error:"Interactive screenshot failed.",detail:String(error?.message||error)},502); }
       finally { try{connection?.socket.close();}catch{} }
+    }
+
+    if (url.pathname === "/api/browser-view" && request.headers.get("Upgrade") === "websocket") {
+      if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
+      const width=Number(url.searchParams.get("width")),height=Number(url.searchParams.get("height")),scale=Number(url.searchParams.get("scale"));
+      const sessionId=url.searchParams.get("sessionId"),targetId=url.searchParams.get("targetId");
+      if(!sessionId||!targetId||!Number.isInteger(width)||width<320||width>2560||!Number.isInteger(height)||height<320||height>4000||![1,2,3].includes(scale)) return json({error:"Invalid live-view settings."},400);
+      try {
+        const pair=new WebSocketPair(),client=pair[0],server=pair[1];server.accept();const safeSend=data=>{try{if(server.readyState===1)server.send(JSON.stringify(data));}catch{}};
+        let connection=null;const closed=new Promise(resolve=>{server.addEventListener("close",resolve,{once:true});server.addEventListener("error",resolve,{once:true});});
+        server.addEventListener("message",event=>{if(!connection)return;try{const data=JSON.parse(String(event.data));if(data.type!=="touch"||!["touchStart","touchMove","touchEnd"].includes(data.eventType))return;const points=Array.isArray(data.touchPoints)?data.touchPoints.slice(0,1):[];connection.send("Input.dispatchTouchEvent",{type:data.eventType,touchPoints:points}).catch(error=>safeSend({type:"error",message:String(error?.message||error)}));}catch{}});
+        const task=(async()=>{try{connection=await connectBrowserUseSession(env,sessionId,targetId,message=>{if(message.method!=="Page.screencastFrame")return;const p=message.params||{};if(p.data)safeSend({type:"frame",data:p.data});if(p.sessionId)connection?.send("Page.screencastFrameAck",{sessionId:p.sessionId}).catch(()=>{});});await connection.send("Page.enable");await connection.send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});const eff=Math.min(scale,4096/width,4096/height);await connection.send("Page.startScreencast",{format:"jpeg",quality:92,maxWidth:Math.max(320,Math.floor(width*eff)),maxHeight:Math.max(320,Math.floor(height*eff)),everyNthFrame:1});safeSend({type:"ready"});await closed;}catch(error){safeSend({type:"error",message:String(error?.message||error).slice(0,400)});}finally{try{await connection?.send("Page.stopScreencast");}catch{}try{connection?.socket.close();}catch{}try{server.close(1000,"Live view closed");}catch{}}})();
+        ctx.waitUntil(task);return new Response(null,{status:101,webSocket:client});
+      }catch(error){return json({error:"Could not open live browser view.",detail:String(error?.message||error)},502);}
     }
 
     if (url.pathname === "/api/record-stream" && request.headers.get("Upgrade") === "websocket") {
