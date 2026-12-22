@@ -289,7 +289,7 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
       await connection.send("Input.synthesizeScrollGesture", {
         x: Number(page.x) || Math.max(1, Math.floor((Number(page.viewportWidth) || width) / 2)),
         y: Number(page.y) || Math.max(1, Math.floor((Number(page.viewportHeight) || height) * 0.65)),
-        yDistance: distance,
+        yDistance: -distance,
         speed,
         gestureSourceType: "touch",
         preventFling: true
