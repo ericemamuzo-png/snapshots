@@ -286,15 +286,31 @@ async function recordWebsite(target, width, height, scale, duration, autoScroll,
     if (autoScroll) {
       const expression = `(() => {
         const root = document.scrollingElement || document.documentElement;
-        const start = performance.now(), duration = ${durationMs};
-        const maxScroll = Math.max(0, root.scrollHeight - window.innerHeight);
-        function step(now) {
-          const p = Math.min(1, (now - start) / duration);
-          root.scrollTop = maxScroll * p;
-          if (p < 1) requestAnimationFrame(step);
+        const html = document.documentElement;
+        const body = document.body;
+        for (const el of [html, body, root]) {
+          if (!el) continue;
+          el.style.setProperty("scroll-behavior", "auto", "important");
+          el.style.setProperty("scroll-snap-type", "none", "important");
+          el.style.setProperty("overflow-anchor", "none", "important");
         }
+        const duration = ${durationMs};
+        const fps = 24;
+        const totalFrames = Math.max(1, Math.round(duration / 1000 * fps));
+        const maxScroll = Math.max(0, root.scrollHeight - window.innerHeight);
+        const startedAt = performance.now();
+        let lastFrame = -1;
+        function step(now) {
+          const frame = Math.min(totalFrames, Math.floor((now - startedAt) / 1000 * fps));
+          if (frame !== lastFrame) {
+            lastFrame = frame;
+            root.scrollTop = maxScroll * frame / totalFrames;
+          }
+          if (frame < totalFrames) requestAnimationFrame(step);
+        }
+        root.scrollTop = 0;
         requestAnimationFrame(step);
-        return true;
+        return { fps, totalFrames, maxScroll };
       })()`;
       await send("Runtime.evaluate", { expression, returnByValue: true });
     }
