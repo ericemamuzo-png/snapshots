@@ -1,3 +1,6 @@
+import { createBrowserUseSession, captureBrowserUsePage, stopBrowserUseSession, captureBrowserUseStandalone } from "./browser-use.js";
+import { captureBrowserUseSegments, captureBrowserUseSplitStandalone } from "./browser-use-capture.js";
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -69,9 +72,9 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 <section id="app" hidden><div class="panel">
 <div class="capture-intro"><div class="capture-kicker">Your capture workspace</div><h1>Bring a website into focus.</h1><p>Enter a public website, choose how you want it framed, then capture a clean image or record a walkthrough. Start with the three quick steps below.</p><div class="capture-steps"><div class="capture-step"><b>01 · Add a website</b><span>Paste the page address.</span></div><div class="capture-step"><b>02 · Set the view</b><span>Choose mobile, tablet or desktop.</span></div><div class="capture-step"><b>03 · Capture</b><span>Save a screenshot or MP4.</span></div></div></div>
 <section class="recording-controls" style="margin:0 0 22px;padding:0 0 18px;border:0;border-bottom:1px solid #eee">
-<strong>Interactive browser</strong><p class="sub" style="margin:5px 0 12px">Open the website in a separate tab. Scroll to the exact section you want, then return here without closing the browser tab.</p>
+<strong>Interactive browser</strong><p class="sub" style="margin:5px 0 12px">Start a private cloud browser, then open its live tab. Return to Snapshots without closing that tab to capture the same page and scroll position.</p>
 <label for="browseUrl">Website to browse</label><input id="browseUrl" type="url" placeholder="https://example.com">
-<div class="video-actions" style="margin-top:10px"><button type="button" class="secondary" id="browseBtn">Open interactive browser</button><button type="button" class="secondary" id="closeBrowseBtn" disabled>Close browser session</button></div>
+<div class="video-actions" style="margin-top:10px"><button type="button" class="secondary" id="browseBtn">Start interactive browser</button><a id="openLiveBrowser" class="secondary" href="#" target="_blank" rel="noopener noreferrer" hidden>Open live browser tab</a><button type="button" class="secondary" id="closeBrowseBtn" disabled>Close browser session</button></div>
 <div class="status" id="browseStatus" role="status">No interactive browser session open.</div>
 <div class="small">Scroll up or down in the browser tab. When you return here, Capture screenshot saves the visible screen at your stopping point. Record with auto-scroll off to record that view only, or leave it on to record downward from your current position.</div>
 </section>
@@ -151,23 +154,27 @@ $('captureSplitBtn').addEventListener('click',()=>runCapture('split'));
 $('browseBtn').addEventListener('click',async()=>{
  const raw=$('browseUrl').value.trim()||$('url').value.trim();
  if(!raw){$('browseStatus').textContent='Enter a website URL first.';$('browseUrl').focus();return;}
- let tab=null;
- try{tab=window.open('about:blank','_blank');}catch{}
- const btn=$('browseBtn');btn.disabled=true;btn.textContent='Starting browser…';$('browseStatus').textContent='Starting a private browser session…';
+ const btn=$('browseBtn'),openLink=$('openLiveBrowser');
+ btn.disabled=true;btn.textContent='Starting browser…';$('browseStatus').textContent='Creating a private Browser Use session…';
+ openLink.hidden=true;openLink.removeAttribute('href');
  try{
   const r=await fetch('/api/browse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:raw,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value)})});
-  const d=await r.json();if(!r.ok)throw Error(d.detail||d.error||'Could not start browser session.');
+  const d=await r.json();if(!r.ok)throw Error((d.error||'Could not start browser session.')+(d.detail?' '+d.detail:''));
+  if(!d.sessionId||!d.targetId||!d.liveUrl)throw Error('The browser provider returned an incomplete session.');
   activeBrowserSession={sessionId:d.sessionId,targetId:d.targetId};
-  if(tab)tab.location.href=d.liveUrl;else window.open(d.liveUrl,'_blank','noopener');
-  $('url').value=raw;$('browseStatus').textContent='Browser ready. Dismiss any popups in the new tab, then return here to capture.';$('closeBrowseBtn').disabled=false;
- }catch(err){if(tab)tab.close();const detail=String(err.message||err);const retry=detail.match(/retryAfter[=: ]+([0-9]+)/i);if(/429|rate limit/i.test(detail)){const seconds=retry?Number(retry[1]):0;const wait=retry?Math.floor(seconds/3600)+'h '+Math.ceil((seconds%3600)/60)+'m':'the provider retry window';$('browseStatus').textContent='Cloudflare has temporarily rate-limited interactive browser sessions. Try again after '+wait+'. Other screenshot and recording tools may still work.';}else{$('browseStatus').textContent=detail;}}
- finally{btn.disabled=false;btn.textContent='Open interactive browser';}
+  openLink.href=d.liveUrl;openLink.hidden=false;
+  $('url').value=raw;$('browseStatus').textContent='Browser ready. Tap “Open live browser tab”. After browsing, return here without closing that tab.';$('closeBrowseBtn').disabled=false;
+ }catch(err){$('browseStatus').textContent=String(err.message||err);}
+ finally{btn.disabled=false;btn.textContent='Start interactive browser';}
 });
 $('closeBrowseBtn').addEventListener('click',async()=>{
  if(!activeBrowserSession)return;
- const btn=$('closeBrowseBtn');btn.disabled=true;$('browseStatus').textContent='Closing browser session…';
- try{const r=await fetch('/api/browse-close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(activeBrowserSession)});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not close session.');activeBrowserSession=null;$('browseStatus').textContent='Browser session closed.';}
- catch(err){$('browseStatus').textContent=err.message;btn.disabled=false;}
+ const btn=$('closeBrowseBtn'),openLink=$('openLiveBrowser');btn.disabled=true;$('browseStatus').textContent='Stopping browser session…';
+ try{
+  const r=await fetch('/api/browse-close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(activeBrowserSession)});
+  const d=await r.json();if(!r.ok)throw Error((d.error||'Could not close session.')+(d.detail?' '+d.detail:''));
+  activeBrowserSession=null;openLink.hidden=true;openLink.removeAttribute('href');$('browseStatus').textContent='Browser session stopped. Provider billing has ended.';btn.disabled=true;
+ }catch(err){$('browseStatus').textContent=String(err.message||err);btn.disabled=false;}
 });
 $('captureForm').addEventListener('submit',e=>e.preventDefault());
 let lastVideoUrl=null;
@@ -516,82 +523,42 @@ export default {
       let target; try { target = validateTarget(body.url || ""); } catch (error) { return json({ error: error.message }, 400); }
       const width=Number(body.width),height=Number(body.height),scale=Number(body.scale);
       if(!Number.isInteger(width)||width<320||width>2560||!Number.isInteger(height)||height<320||height>4000||![1,2,3].includes(scale)) return json({error:"Invalid viewport settings."},400);
-      let session;
       try {
-        session=await env.BROWSER.acquire({targets:true,keepAlive:600000});
-        const page=(session.targets||[]).find(t=>t.type==="page");
-        if(!page) throw new Error("Browser session did not return a page target.");
-        const connection=await env.BROWSER.connectSession(session.sessionId,{targetId:page.id});
-        const upgrade=await connection.webSocket.fetch("http://host",{headers:{Upgrade:"websocket"}});
-        if(!upgrade.webSocket) throw new Error("Browser Run did not return a CDP WebSocket.");
-        const socket=upgrade.webSocket; socket.accept();
-        let commandId=0;const pending=new Map();
-        const send=(method,params={})=>new Promise((resolve,reject)=>{
-          const id=++commandId,timer=setTimeout(()=>{pending.delete(id);reject(new Error("Browser command timed out: "+method));},20000);
-          pending.set(id,{resolve,reject,timer});socket.send(JSON.stringify({id,method,params}));
-        });
-        socket.addEventListener("message",event=>{let msg;try{msg=JSON.parse(String(event.data));}catch{return;}const item=pending.get(msg.id);if(!item)return;pending.delete(msg.id);clearTimeout(item.timer);msg.error?item.reject(new Error(msg.error.message||"Browser command failed.")):item.resolve(msg.result||{});});
-        await send("Page.enable");
-        await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:scale,mobile:width<=600,screenWidth:width,screenHeight:height});
-        if(width<=600) await send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
-        await send("Page.navigate",{url:target.toString()});
-        await new Promise(resolve=>setTimeout(resolve,1200));
-        try{socket.close();}catch{}
-        const liveView=await env.BROWSER.getLiveView(session.sessionId,{targetId:page.id,mode:"tab",expiresInMs:600000});
-        const liveUrl=liveView?.devtoolsFrontendUrl||page.devtoolsFrontendUrl;
-        if(!liveUrl) throw new Error("Cloudflare did not return a Live View URL for this session.");
-        return json({sessionId:session.sessionId,targetId:page.id,liveUrl,initialUrl:target.toString()});
+        const session = await createBrowserUseSession(env, width, height, scale, target.toString());
+        return json(session);
       } catch(error) {
-        if(session?.sessionId) await env.BROWSER.closeSession(session.sessionId).catch(()=>{});
-        return json({error:"Could not open interactive browser.",detail:String(error?.message||error)},502);
+        return json({error:"Could not start the Browser Use session.",detail:String(error?.message||error)},502);
       }
     }
     if (url.pathname === "/api/browse-close" && request.method === "POST") {
       if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
       let body; try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
-      if(typeof body.sessionId!=="string"||!/^[-a-f0-9]{20,}$/i.test(body.sessionId)) return json({error:"Invalid browser session."},400);
-      try { await env.BROWSER.closeSession(body.sessionId); return json({closed:true}); }
-      catch(error){return json({error:"Could not close browser session.",detail:String(error?.message||error)},502);}
+      try { await stopBrowserUseSession(env, body.sessionId); return json({closed:true}); }
+      catch(error) { return json({error:"Could not close browser session.",detail:String(error?.message||error)},502); }
     }
     if (url.pathname === "/api/capture-current-split" && request.method === "POST") {
       if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
       let body; try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
       if(typeof body.sessionId!=="string"||typeof body.targetId!=="string") return json({error:"Open an interactive browser first."},400);
-      let target; try{target=validateTarget(body.url||"");}catch(error){return json({error:error.message},400);}
       const width=Number(body.width),height=Number(body.height),scale=Number(body.scale);
-      if(!Number.isInteger(width)||width<320||width>2560||!Number.isInteger(height)||height<320||height>4000||![1,2,3].includes(scale))return json({error:"Invalid viewport settings."},400);
-      try{
-        const archive=await captureSegments(target,width,height,scale,env,{sessionId:body.sessionId,targetId:body.targetId});
-        const filename=(target.hostname.replace(/[^a-z0-9.-]/gi,"-")||"website")+"-screenshots.zip";
-        return new Response(archive,{status:200,headers:{"Content-Type":"application/zip","Content-Length":String(archive.length),"Content-Disposition":'attachment; filename="'+filename+'"',"Cache-Control":"no-store"}});
-      }catch(error){return json({error:"Interactive split screenshot failed.",detail:String(error?.message||error)},502);}
+      if(!Number.isInteger(width)||width<320||width>2560||!Number.isInteger(height)||height<320||height>4000||![1,2,3].includes(scale)) return json({error:"Invalid viewport settings."},400);
+      try {
+        const archive=await captureBrowserUseSegments(env,body.sessionId,body.targetId,width,height,scale);
+        const host=(new URL(body.url)).hostname.replace(/[^a-z0-9.-]/gi,"-")||"website";
+        return new Response(archive,{headers:{"Content-Type":"application/zip","Content-Disposition":'attachment; filename="'+host+'-screenshots.zip"',"Cache-Control":"no-store"}});
+      } catch(error) { return json({error:"Interactive split screenshot failed.",detail:String(error?.message||error)},502); }
     }
 
     if (url.pathname === "/api/capture-current" && request.method === "POST") {
       if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
       let body; try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
       if(typeof body.sessionId!=="string"||typeof body.targetId!=="string") return json({error:"Open an interactive browser first."},400);
-      const width=Number(body.width),height=Number(body.height),scale=Number(body.scale);
-      if(!Number.isInteger(width)||width<320||width>2560||!Number.isInteger(height)||height<320||height>4000||![1,2,3].includes(scale)) return json({error:"Invalid viewport settings."},400);
-      let socket;
-      try{
-        const connection=await env.BROWSER.connectSession(body.sessionId,{targetId:body.targetId});
-        const upgrade=await connection.webSocket.fetch("http://host",{headers:{Upgrade:"websocket"}});
-        if(!upgrade.webSocket)throw new Error("Browser Run did not return a CDP WebSocket.");
-        socket=upgrade.webSocket;socket.accept();let seq=0;const pending=new Map();
-        const send=(method,params={})=>new Promise((resolve,reject)=>{const id=++seq,timer=setTimeout(()=>{pending.delete(id);reject(new Error("CDP timeout: "+method));},20000);pending.set(id,{resolve,reject,timer});socket.send(JSON.stringify({id,method,params}));});
-        socket.addEventListener("message",event=>{let msg;try{msg=JSON.parse(String(event.data));}catch{return;}const p=pending.get(msg.id);if(!p)return;pending.delete(msg.id);clearTimeout(p.timer);msg.error?p.reject(new Error(msg.error.message||"Browser command failed.")):p.resolve(msg.result||{});});
-        await send("Page.enable");
-        const metrics=await send("Page.getLayoutMetrics");
-        const params={format:"png",fromSurface:true,captureBeyondViewport:body.fullPage===true};
-        if(body.fullPage===true){const size=metrics.cssContentSize||metrics.contentSize;if(size)params.clip={x:0,y:0,width:size.width,height:size.height,scale:1};}
-        const shot=await send("Page.captureScreenshot",params);
-        if(!shot.data)throw new Error("The browser returned an empty screenshot.");
-        const raw=atob(shot.data),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
-        const host=(new URL(body.url)).hostname.replace(/[^a-z0-9.-]/gi,"-")||"website";
+      let target; try { target=validateTarget(body.url||""); } catch(error) { return json({error:error.message},400); }
+      try {
+        const bytes=await captureBrowserUsePage(env,body.sessionId,body.targetId,body.fullPage===true);
+        const host=target.hostname.replace(/[^a-z0-9.-]/gi,"-")||"website";
         return new Response(bytes,{headers:{"Content-Type":"image/png","Content-Disposition":'attachment; filename="'+host+'-interactive-snapshot.png"',"Cache-Control":"no-store"}});
-      }catch(error){return json({error:"Interactive screenshot failed.",detail:String(error?.message||error)},502);}
-      finally{try{socket?.close();}catch{}}
+      } catch(error) { return json({error:"Interactive screenshot failed.",detail:String(error?.message||error)},502); }
     }
 
     if (url.pathname === "/api/record" && request.method === "POST") {
@@ -613,46 +580,42 @@ export default {
 
     if (url.pathname === "/api/capture-split" && request.method === "POST") {
       if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
-      let body;
-      try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
-      let target;
-      try { target = validateTarget(body.url || ""); } catch (error) { return json({ error: error.message }, 400); }
-      const width = Number(body.width), height = Number(body.height), scale = Number(body.scale);
-      if (!Number.isInteger(width) || width < 320 || width > 2560 ||
-          !Number.isInteger(height) || height < 320 || height > 4000 ||
-          ![1, 2, 3].includes(scale)) return json({ error: "Viewport or scale settings are outside the allowed range." }, 400);
+      let body; try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
+      let target; try { target=validateTarget(body.url||""); } catch(error) { return json({error:error.message},400); }
+      const width=Number(body.width),height=Number(body.height),scale=Number(body.scale);
+      if(!Number.isInteger(width)||width<320||width>2560||!Number.isInteger(height)||height<320||height>4000||![1,2,3].includes(scale)) return json({error:"Invalid viewport or scale settings."},400);
       try {
-        const archive = await captureSegments(target, width, height, scale, env);
-        const filename = (target.hostname.replace(/[^a-z0-9.-]/gi, "-") || "website") + "-screenshots.zip";
-        return new Response(archive, {status:200,headers:{"Content-Type":"application/zip","Content-Length":String(archive.length),"Content-Disposition":`attachment; filename="${filename}"`,"Cache-Control":"no-store"}});
-      } catch (error) { return json({error:"Split screenshot capture failed.",detail:String(error?.message||error)},502); }
+        const archive=await captureBrowserUseSplitStandalone(env,target,width,height,scale);
+        const host=target.hostname.replace(/[^a-z0-9.-]/gi,"-")||"website";
+        return new Response(archive,{headers:{"Content-Type":"application/zip","Content-Disposition":'attachment; filename="'+host+'-screenshots.zip"',"Cache-Control":"no-store"}});
+      } catch(error) { return json({error:"Split screenshot capture failed.",detail:String(error?.message||error)},502); }
     }
 
     if (url.pathname === "/api/capture" && request.method === "POST") {
       if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
-      let body;
-      try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
-      let target;
-      try { target = validateTarget(body.url || ""); } catch (error) { return json({ error: error.message }, 400); }
-      const width = Number(body.width), height = Number(body.height), scale = Number(body.scale);
-      if (!Number.isInteger(width) || width < 320 || width > 2560 ||
-          !Number.isInteger(height) || height < 320 || height > 4000 ||
-          ![1, 2, 3].includes(scale)) return json({ error: "Viewport or scale settings are outside the allowed range." }, 400);
-      try { return await capture(target, width, height, scale, body.fullPage === true, env); }
-      catch (error) { return json({ error: "Screenshot capture failed.", detail: String(error?.message || error) }, 502); }
+      let body; try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
+      let target; try { target=validateTarget(body.url||""); } catch(error) { return json({error:error.message},400); }
+      const width=Number(body.width),height=Number(body.height),scale=Number(body.scale);
+      if(!Number.isInteger(width)||width<320||width>2560||!Number.isInteger(height)||height<320||height>4000||![1,2,3].includes(scale)) return json({error:"Invalid viewport or scale settings."},400);
+      try {
+        const bytes=await captureBrowserUseStandalone(env,target,width,height,scale,body.fullPage===true);
+        const host=target.hostname.replace(/[^a-z0-9.-]/gi,"-")||"website";
+        return new Response(bytes,{headers:{"Content-Type":"image/png","Content-Disposition":'attachment; filename="'+host+'-snapshot.png"',"Cache-Control":"no-store"}});
+      } catch(error) { return json({error:"Screenshot capture failed.",detail:String(error?.message||error)},502); }
     }
 
     if (url.pathname === "/capture") {
       if (request.method !== "GET") return json({ error: "Use GET for screenshot capture." }, 405);
-      const supplied = request.headers.get("Authorization") || "";
-      if (!env.CAPTURE_TOKEN || supplied !== `Bearer ${env.CAPTURE_TOKEN}`) return json({ error: "Unauthorized" }, 401);
-      let target;
-      try { target = validateTarget(url.searchParams.get("url") || ""); } catch (error) { return json({ error: error.message }, 400); }
-      const width = Math.min(2560, Math.max(320, Number(url.searchParams.get("width")) || 390));
-      const height = Math.min(4000, Math.max(320, Number(url.searchParams.get("height")) || 844));
-      const scale = Math.min(3, Math.max(1, Number(url.searchParams.get("scale")) || 2));
-      try { return await capture(target, Math.round(width), Math.round(height), scale, url.searchParams.get("fullPage") === "true", env); }
-      catch (error) { return json({ error: "Screenshot capture failed.", detail: String(error?.message || error) }, 502); }
+      const supplied=request.headers.get("Authorization")||"";
+      if(!env.CAPTURE_TOKEN||supplied!==`Bearer ${env.CAPTURE_TOKEN}`) return json({error:"Unauthorized"},401);
+      let target; try { target=validateTarget(url.searchParams.get("url")||""); } catch(error) { return json({error:error.message},400); }
+      const width=Math.min(2560,Math.max(320,Number(url.searchParams.get("width"))||390));
+      const height=Math.min(4000,Math.max(320,Number(url.searchParams.get("height"))||844));
+      const scale=Math.min(3,Math.max(1,Number(url.searchParams.get("scale"))||2));
+      try {
+        const bytes=await captureBrowserUseStandalone(env,target,Math.round(width),Math.round(height),scale,url.searchParams.get("fullPage")==="true");
+        return new Response(bytes,{headers:{"Content-Type":"image/png","Cache-Control":"no-store"}});
+      } catch(error) { return json({error:"Screenshot capture failed.",detail:String(error?.message||error)},502); }
     }
     return json({ error: "Not found" }, 404);
   },
