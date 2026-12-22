@@ -1,4 +1,4 @@
-import { createBrowserUseSession, captureBrowserUsePage, stopBrowserUseSession, captureBrowserUseStandalone } from "./browser-use.js";
+import { createBrowserUseSession, captureBrowserUsePage, stopBrowserUseSession, captureBrowserUseStandalone, streamBrowserUseRecording } from "./browser-use.js";
 import { captureBrowserUseSegments, captureBrowserUseSplitStandalone } from "./browser-use-capture.js";
 
 const corsHeaders = {
@@ -64,7 +64,7 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
  </div><footer class="made-by">A focused utility, made by <img src="/brand/christoway-logo.webp" alt="Christo Way"> Christo Way</footer>
 </section>
 <section id="aboutPage" class="info-page"><button class="back-link" data-back>← Back</button><h1>About Snapshots</h1><p>Snapshots is a private website-capture utility created by Christo Way. It helps you capture website screenshots at selected viewport sizes, split long pages into separate images, and record short MP4 walkthroughs.</p><p>It is designed to keep the workflow straightforward: enter a website address, choose your viewport and capture method, then save the result.</p><p><strong>Snapshots is currently private.</strong> Dashboard access requires a password.</p></section>
-<section id="faqPage" class="info-page"><button class="back-link" data-back>← Back</button><h1>Frequently asked questions</h1><h2>Is Snapshots publicly available?</h2><p>No. It is currently private and requires an access password.</p><h2>What screenshot options are available?</h2><p>You can capture the full webpage as one image, capture only the currently visible screen, or split a long page into separate viewport-sized screenshots saved together in a ZIP file. When using the interactive browser, the visible-screen capture uses the exact page position you have scrolled to.</p><h2>How does screen recording work?</h2><p>Choose a recording duration and use the single Record screen button. If Allow automatic scrolling is turned off, Snapshots records only the screen currently visible in the interactive browser. If it is turned on, recording begins from your current scroll position and automatically moves down to the end of the page. The recording is a silent MP4 video.</p><h2>How do I capture a particular section?</h2><p>Open the interactive browser, scroll normally to the section you want, then return to Snapshots without closing the browser tab. Choose Capture only this screen for a still image, or turn off Allow automatic scrolling and press Record screen for a video of that visible section.</p><h2>Does it work on mobile?</h2><p>Yes. The interface is responsive and can be installed from a supported browser when the install option is available.</p><h2>Who made Snapshots?</h2><p>Snapshots was made by Christo Way.</p></section>
+<section id="faqPage" class="info-page"><button class="back-link" data-back>← Back</button><h1>Frequently asked questions</h1><h2>Is Snapshots publicly available?</h2><p>No. It is currently private and requires an access password.</p><h2>What screenshot options are available?</h2><p>You can capture the full webpage as one image, capture only the currently visible screen, or split a long page into separate viewport-sized screenshots saved together in a ZIP file. When using the interactive browser, the visible-screen capture uses the exact page position you have scrolled to.</p><h2>How does screen recording work?</h2><p>Choose a recording duration and use the single Record screen button. If Allow automatic scrolling is turned off, Snapshots records only the screen currently visible in the interactive browser. If it is turned on, recording begins from your current scroll position and automatically moves down to the end of the page. The recording is a silent WebM video. Where supported, you can export an H.264 MP4 copy.</p><h2>How do I capture a particular section?</h2><p>Open the interactive browser, scroll normally to the section you want, then return to Snapshots without closing the browser tab. Choose Capture only this screen for a still image, or turn off Allow automatic scrolling and press Record screen for a video of that visible section.</p><h2>Does it work on mobile?</h2><p>Yes. The interface is responsive and can be installed from a supported browser when the install option is available.</p><h2>Who made Snapshots?</h2><p>Snapshots was made by Christo Way.</p></section>
 <main class="app-shell" id="appShell" hidden>
 <header><div class="brand"><img src="/brand/snapshots-icon-192.png" alt="Snapshots app icon"><span class="brand-title">SNAPSHOTS <small>/ by Christo Way</small></span></div><button type="button" class="menu-toggle" id="appMenuToggle" aria-label="Open navigation menu" aria-expanded="false"><span></span><span></span></button></header>
 <section id="login" class="panel" hidden><h1>Private dashboard</h1><p class="sub">Sign in to use your screenshot service.</p>
@@ -101,7 +101,7 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 <div class="small" style="margin-top:4px">Turn this on to record from your current browser position down to the end. Turn it off to record only the screen currently visible.</div>
 <button type="button" class="secondary" id="recordBtn" style="width:100%;height:46px;margin-top:12px;font-weight:600">Record screen</button>
 <div class="status" id="recordStatus" role="status"></div>
-<div class="video-preview" id="videoPreview" style="display:none"><strong>Recording ready</strong><div id="videoMeta" class="small"></div><video id="recordedVideo" controls playsinline></video><div class="video-actions"><a id="videoDownload" class="secondary" download="website-recording.mp4">Save MP4</a><button type="button" id="convertBtn" class="secondary">Prepare Android-compatible MP4</button></div><div class="small" id="convertStatus"></div></div>
+<div class="video-preview" id="videoPreview" style="display:none"><strong>Recording ready</strong><div id="videoMeta" class="small"></div><video id="recordedVideo" controls playsinline></video><div class="video-actions"><a id="videoDownload" class="secondary" download="website-recording.webm">Save MP4</a><button type="button" id="convertBtn" class="secondary">Prepare Android-compatible MP4</button></div><div class="small" id="convertStatus"></div></div>
 </div>
 <div class="status" id="status" role="status"></div>
 <div class="preview" id="preview"><strong>Screenshot ready</strong><div id="meta" class="small"></div><img id="shot" alt="Captured website screenshot"><div class="preview-actions"><a id="download" class="secondary" download="website-snapshot.png">Save PNG</a><button id="again" class="secondary">Capture another</button></div></div>
@@ -244,17 +244,60 @@ async function runRecording(){
  const autoScroll=$('autoScroll').checked,btn=$('recordBtn');
  if(!$('url').value){$('recordStatus').textContent='Enter a website URL first.';$('url').focus();return;}
  btn.disabled=true;btn.textContent='Recording…';$('recordStatus').textContent=activeBrowserSession?(autoScroll?'Recording from your current browser position to the bottom…':'Recording only the current visible screen…'):'Opening the website and recording…';$('videoPreview').style.display='none';
+ let ws,stream,recorder;
  try{
-  const r=await fetch('/api/record',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('url').value,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value),duration:Number($('recordDuration').value),autoScroll,...(activeBrowserSession||{})})});
-  if(!r.ok){let m='Screen recording failed';try{const d=await r.json();m=d.detail?(d.error||m)+': '+String(d.detail).slice(0,500):(d.error||m);}catch{}throw Error(m);}
-  const blob=await r.blob();if(!blob.type.includes('video/mp4'))throw Error('The server did not return an MP4 video.');
+  const width=Number($('width').value),height=Number($('height').value),scale=Number($('scale').value),duration=Number($('recordDuration').value);
+  const endpoint=new URL('/api/record-stream',location.href);endpoint.protocol=location.protocol==='https:'?'wss:':'ws:';
+  for(const [key,value] of Object.entries({width,height,scale,duration,autoScroll:autoScroll?'1':'0',url:$('url').value,...(activeBrowserSession||{})}))if(value!==undefined)endpoint.searchParams.set(key,String(value));
+  const canvas=document.createElement('canvas'),effectiveScale=Math.min(scale,4096/width,4096/height);
+  canvas.width=Math.max(320,Math.floor(width*effectiveScale));canvas.height=Math.max(320,Math.floor(height*effectiveScale));
+  const context=canvas.getContext('2d',{alpha:false});context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
+  const blob=await new Promise((resolve,reject)=>{
+   let settled=false,receivedFrames=0,pendingImages=0,doneReceived=false;
+   const stopRecorder=()=>{if(recorder&&recorder.state!=='inactive')recorder.stop();};
+   const finishError=error=>{if(settled)return;settled=true;try{ws?.close();}catch{}stream?.getTracks().forEach(track=>track.stop());reject(error instanceof Error?error:new Error(String(error)));};
+   ws=new WebSocket(endpoint);
+   ws.onmessage=event=>{
+    let message;try{message=JSON.parse(event.data);}catch{return;}
+    if(message.type==='ready'){
+     try{
+      if(!canvas.captureStream||!window.MediaRecorder)throw new Error('This browser cannot encode the streamed recording.');
+      stream=canvas.captureStream(24);
+      const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(type=>MediaRecorder.isTypeSupported(type));
+      if(!mime)throw new Error('This browser does not support WebM video encoding.');
+      const chunks=[];recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:2500000});
+      recorder.addEventListener('dataavailable',e=>{if(e.data&&e.data.size)chunks.push(e.data);});
+      recorder.addEventListener('error',e=>finishError(e.error||new Error('Video encoding failed.')));
+      recorder.addEventListener('stop',()=>{
+       if(settled)return;settled=true;stream?.getTracks().forEach(track=>track.stop());
+       const result=new Blob(chunks,{type:recorder.mimeType||'video/webm'});
+       if(!result.size)reject(new Error('The browser returned an empty recording.'));else resolve(result);
+      },{once:true});
+      recorder.start(500);
+     }catch(error){finishError(error);}
+    }else if(message.type==='frame'&&message.data){
+     receivedFrames++;pendingImages++;
+     const image=new Image();
+     image.onload=()=>{context.drawImage(image,0,0,canvas.width,canvas.height);pendingImages--;if(doneReceived&&pendingImages===0)stopRecorder();};
+     image.onerror=()=>{pendingImages--;if(doneReceived&&pendingImages===0)stopRecorder();};
+     image.src='data:image/jpeg;base64,'+message.data;
+    }else if(message.type==='error'){finishError(new Error(message.message||'Screen recording failed.'));}
+    else if(message.type==='done'){
+     doneReceived=true;
+     if(!receivedFrames){finishError(new Error('The browser did not send any recording frames.'));return;}
+     setTimeout(stopRecorder,350);
+    }
+   };
+   ws.onerror=()=>finishError(new Error('The recording connection failed.'));
+   ws.onclose=()=>{if(!settled&&!doneReceived&&(!recorder||recorder.state==='inactive'))finishError(new Error('The recording connection closed unexpectedly.'));};
+  });
   if(lastVideoUrl)URL.revokeObjectURL(lastVideoUrl);
   lastVideoUrl=URL.createObjectURL(blob);$('recordedVideo').src=lastVideoUrl;$('videoDownload').href=lastVideoUrl;
-  const host=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-');$('videoDownload').download=host+(autoScroll?'-from-position-to-end':'-current-screen')+'.mp4';
-  $('videoMeta').textContent=$('recordDuration').value+' seconds · '+(blob.size/1024).toFixed(1)+' KB · MP4 video (silent)';
-  $('videoPreview').style.display='block';$('recordStatus').textContent='Recording completed.';$('convertStatus').textContent=supportedH264Mp4Type()&&typeof $('recordedVideo').captureStream==='function'?'H.264 export is available on this browser.':'H.264 export is not available in this browser; original AV1 recording is unchanged.';$('convertBtn').disabled=!supportedH264Mp4Type()||typeof $('recordedVideo').captureStream!=='function';$('convertBtn').textContent='Prepare Android-compatible MP4';
+  const host=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-');$('videoDownload').download=host+(autoScroll?'-from-position-to-end':'-current-screen')+'.webm';
+  $('videoMeta').textContent=duration+' seconds · '+(blob.size/1024).toFixed(1)+' KB · WebM video (silent)';
+  $('videoPreview').style.display='block';$('recordStatus').textContent='Recording completed.';$('convertStatus').textContent=supportedH264Mp4Type()&&typeof $('recordedVideo').captureStream==='function'?'H.264 export is available on this browser.':'H.264 export is not available in this browser; the WebM recording is unchanged.';$('convertBtn').disabled=!supportedH264Mp4Type()||typeof $('recordedVideo').captureStream!=='function';$('convertBtn').textContent='Prepare Android-compatible MP4';
  }catch(err){$('recordStatus').textContent=err.message;if(err.message==='Unauthorized')await check();}
- finally{btn.disabled=false;btn.textContent='Record screen';}
+ finally{try{ws?.close();}catch{};btn.disabled=false;btn.textContent='Record screen';}
 }
 $('recordBtn').addEventListener('click',runRecording);
 $('again').addEventListener('click',()=>$('url').focus());
@@ -314,187 +357,8 @@ async function hasSession(request, secret) {
 }
 
 
-function makeZip(files) {
-  const crcTable = new Uint32Array(256);
-  for (let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);crcTable[n]=c>>>0;}
-  const crc32 = bytes => {let c=0xffffffff;for(const b of bytes)c=crcTable[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0;};
-  const enc = new TextEncoder(), local=[], central=[]; let offset=0;
-  const u16=(v)=>new Uint8Array([v&255,(v>>>8)&255]);
-  const u32=(v)=>new Uint8Array([v&255,(v>>>8)&255,(v>>>16)&255,(v>>>24)&255]);
-  const join=parts=>{const out=new Uint8Array(parts.reduce((n,p)=>n+p.length,0));let at=0;for(const p of parts){out.set(p,at);at+=p.length;}return out;};
-  for(const file of files){
-    const name=enc.encode(file.name), data=file.data, crc=crc32(data);
-    const lh=join([u32(0x04034b50),u16(20),u16(0),u16(0),u16(0),u16(0),u32(crc),u32(data.length),u32(data.length),u16(name.length),u16(0),name]);
-    local.push(lh,data);
-    const ch=join([u32(0x02014b50),u16(20),u16(20),u16(0),u16(0),u16(0),u16(0),u32(crc),u32(data.length),u32(data.length),u16(name.length),u16(0),u16(0),u16(0),u16(0),u32(0),u32(offset),name]);
-    central.push(ch); offset+=lh.length+data.length;
-  }
-  const cd=join(central), body=join(local);
-  return join([body,cd,u32(0x06054b50),u16(0),u16(0),u16(files.length),u16(files.length),u32(cd.length),u32(body.length),u16(0)]);
-}
-
-async function captureSegments(target, width, height, scale, env, existingSession = null) {
-  const session = existingSession ? {sessionId:existingSession.sessionId,targets:[{id:existingSession.targetId,type:"page"}]} : await env.BROWSER.acquire({targets:true,keepAlive:180000});
-  const sessionId=session.sessionId; const closeWhenDone=!existingSession; let socket, nextId=0; const pending=new Map();
-  const send=(method,params={})=>{const id=++nextId;return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(id);reject(new Error("CDP timeout: "+method));},20000);pending.set(id,{resolve,reject,timer});try{socket.send(JSON.stringify({id,method,params}));}catch(e){clearTimeout(timer);pending.delete(id);reject(e);}});};
-  try{
-    const page=(session.targets||[]).find(t=>t.type==="page");if(!page)throw new Error("Browser session did not return a page target.");
-    const connection=await env.BROWSER.connectSession(sessionId,{targetId:page.id});
-    const upgrade=await connection.webSocket.fetch("http://host",{headers:{Upgrade:"websocket"}});
-    if(!upgrade.webSocket)throw new Error("Browser did not return a CDP WebSocket.");
-    socket=upgrade.webSocket;socket.accept();
-    socket.addEventListener("message",event=>{let msg;try{msg=JSON.parse(String(event.data));}catch{return;}if(msg.id&&pending.has(msg.id)){const p=pending.get(msg.id);pending.delete(msg.id);clearTimeout(p.timer);if(msg.error)p.reject(new Error(msg.error.message||"Browser command failed."));else p.resolve(msg.result||{});}});
-    socket.addEventListener("close",()=>{for(const p of pending.values()){clearTimeout(p.timer);p.reject(new Error("Browser connection closed."));}pending.clear();});
-    await send("Page.enable");
-    await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:scale,mobile:width<=600,screenWidth:width,screenHeight:height});
-    if(!existingSession){await send("Page.navigate",{url:target.toString()});await new Promise(r=>setTimeout(r,1600));}
-    await send("Runtime.evaluate",{expression:"for(const el of [document.documentElement,document.body]){if(el){el.style.setProperty(\"scroll-behavior\",\"auto\",\"important\");el.style.setProperty(\"scroll-snap-type\",\"none\",\"important\");el.style.setProperty(\"overflow-anchor\",\"none\",\"important\");}}"});
-    const metrics=await send("Page.getLayoutMetrics");
-    const pageHeight=Math.ceil(metrics.cssContentSize?.height||metrics.contentSize?.height||height);
-    if(pageHeight>height*50)throw new Error("This page is too long to split into the 50-image limit. Increase the viewport height.");
-    const count=Math.max(1,Math.ceil(pageHeight/height));
-    const files=[];
-    for(let i=0;i<count;i++){
-      const y=i*height;
-      await send("Runtime.evaluate",{expression:"window.scrollTo(0,"+y+")"});
-      await new Promise(r=>setTimeout(r,220));
-      const shot=await send("Page.captureScreenshot",{format:"png",fromSurface:true,captureBeyondViewport:false});
-      if(!shot.data)throw new Error("A screenshot segment was empty.");
-      const raw=atob(shot.data), bytes=new Uint8Array(raw.length);
-      for(let j=0;j<raw.length;j++)bytes[j]=raw.charCodeAt(j);
-      files.push({name:"screenshot-"+String(i+1).padStart(2,"0")+".png",data:bytes});
-    }
-    return makeZip(files);
-  }finally{try{socket?.close();}catch{} if(closeWhenDone)await env.BROWSER.closeSession(sessionId).catch(()=>{});}
-}
-
-async function capture(target, width, height, scale, fullPage, env) {
-  const screenshot = await env.BROWSER.quickAction("screenshot", {
-    url: target.toString(),
-    viewport: { width, height, deviceScaleFactor: scale, isMobile: width <= 600, hasTouch: width <= 600 },
-    screenshotOptions: { type: "png", fullPage },
-    gotoOptions: { waitUntil: "domcontentloaded", timeout: 45000 },
-    waitForTimeout: 1400,
-    actionTimeout: 60000,
-  });
-  const bytes = await screenshot.arrayBuffer();
-  const filename = (target.hostname.replace(/[^a-z0-9.-]/gi, "-") || "website") + "-snapshot.png";
-  return new Response(bytes, { status: screenshot.status || 200, headers: {
-    "Content-Type": "image/png", "Content-Disposition": `attachment; filename="${filename}"`,
-    "Cache-Control": "no-store",
-  }});
-}
-
-async function recordWebsite(target, width, height, scale, duration, autoScroll, env, existingSession = null) {
-  const durationMs = duration * 1000;
-  const session = existingSession ? { sessionId: existingSession.sessionId, targets: [{ id: existingSession.targetId, type: 'page' }] } : await env.BROWSER.acquire({ targets: true, keepAlive: Math.min(1200000, durationMs + 60000) });
-  const sessionId = session.sessionId;
-  const closeWhenDone = !existingSession;
-  let socket;
-  let nextId = 0;
-  const pending = new Map();
-  const send = (method, params = {}) => {
-    const id = ++nextId;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error("CDP timeout: " + method)); }, 20000);
-      pending.set(id, { resolve, reject, timer });
-      try { socket.send(JSON.stringify({ id, method, params })); }
-      catch (error) { clearTimeout(timer); pending.delete(id); reject(error); }
-    });
-  };
-  try {
-    const pageTarget = (session.targets || []).find(t => t.type === "page");
-    if (!pageTarget) throw new Error("Browser session did not return a page target.");
-    const connection = await env.BROWSER.connectSession(sessionId, { targetId: pageTarget.id });
-    const upgrade = await connection.webSocket.fetch("http://host", { headers: { Upgrade: "websocket" } });
-    if (!upgrade.webSocket) throw new Error("Browser Run did not return a CDP WebSocket.");
-    socket = upgrade.webSocket;
-    socket.accept();
-    socket.addEventListener("message", event => {
-      let msg;
-      try { msg = JSON.parse(String(event.data)); } catch { return; }
-      if (msg.id && pending.has(msg.id)) {
-        const item = pending.get(msg.id); pending.delete(msg.id); clearTimeout(item.timer);
-        if (msg.error) item.reject(new Error(msg.error.message || "Browser command failed."));
-        else item.resolve(msg.result || {});
-      }
-    });
-    socket.addEventListener("close", () => {
-      for (const item of pending.values()) { clearTimeout(item.timer); item.reject(new Error("Browser connection closed.")); }
-      pending.clear();
-    });
-    await send("Page.enable");
-    await send("Emulation.setDeviceMetricsOverride", {
-      width, height, deviceScaleFactor: scale, mobile: width <= 600,
-      screenWidth: width, screenHeight: height,
-    });
-    if (!existingSession) { await send("Page.navigate", { url: target.toString() }); await new Promise(resolve => setTimeout(resolve, 1400)); }
-    const effectiveScale = Math.min(scale, 4096 / width, 4096 / height, Math.sqrt(16000000 / (width * height)));
-    const maxWidth = Math.max(2, Math.floor(width * effectiveScale / 2) * 2);
-    const maxHeight = Math.max(2, Math.floor(height * effectiveScale / 2) * 2);
-    const started = await send("Page.startScreenRecording", { audio: false, maxWidth, maxHeight, frameRate: 24 });
-    if (!started.stream) throw new Error("The browser did not create a recording stream.");
-    if (autoScroll) {
-      const expression = `(() => {
-        const root = document.scrollingElement || document.documentElement;
-        const html = document.documentElement;
-        const body = document.body;
-        for (const el of [html, body, root]) {
-          if (!el) continue;
-          el.style.setProperty("scroll-behavior", "auto", "important");
-          el.style.setProperty("scroll-snap-type", "none", "important");
-          el.style.setProperty("overflow-anchor", "none", "important");
-        }
-        const duration = ${durationMs};
-        const startScroll = Math.max(0, root.scrollTop || window.scrollY || 0);
-        const maxScroll = Math.max(startScroll, root.scrollHeight - window.innerHeight);
-        const distance = maxScroll - startScroll;
-        const startedAt = performance.now();
-        function step(now) {
-          const progress = Math.min(1, Math.max(0, (now - startedAt) / duration));
-          root.scrollTop = startScroll + distance * progress;
-          if (progress < 1) requestAnimationFrame(step);
-        }
-        requestAnimationFrame(step);
-        return { startScroll, maxScroll, duration };
-      })()`;
-      await send("Runtime.evaluate", { expression, returnByValue: true });
-    }
-    await new Promise(resolve => setTimeout(resolve, durationMs));
-    const stopped = await send("Page.stopScreenRecording");
-    const handle = stopped.stream || started.stream;
-    const chunks = [];
-    let totalBytes = 0, eof = false, reads = 0;
-    while (!eof && reads < 512 && totalBytes < 32 * 1024 * 1024) {
-      const chunk = await send("IO.read", { handle, size: 65536 });
-      const bytes = chunk.base64Encoded
-        ? Uint8Array.from(atob(chunk.data), c => c.charCodeAt(0))
-        : Uint8Array.from(chunk.data || "", c => c.charCodeAt(0));
-      if (bytes.length) { chunks.push(bytes); totalBytes += bytes.length; }
-      eof = !!chunk.eof; reads++;
-      if (!bytes.length && !eof) throw new Error("The recording stream stopped returning data before completion.");
-    }
-    await send("IO.close", { handle }).catch(() => {});
-    if (!eof) throw new Error("Recording exceeded the 32 MB limit or the browser stream did not finish.");
-    if (totalBytes < 16) throw new Error("The browser returned an empty recording.");
-    const video = new Uint8Array(totalBytes);
-    let offset = 0;
-    for (const chunk of chunks) { video.set(chunk, offset); offset += chunk.length; }
-    if (String.fromCharCode(video[4], video[5], video[6], video[7]) !== "ftyp") throw new Error("The browser returned an invalid MP4 file.");
-    const filename = (target.hostname.replace(/[^a-z0-9.-]/gi, "-") || "website") + "-screen-recording.mp4";
-    return new Response(video, { status: 200, headers: {
-      "Content-Type": "video/mp4", "Content-Length": String(video.byteLength),
-      "Content-Disposition": `attachment; filename="${filename}"`,
-      "Cache-Control": "no-store", "X-Recording-Duration": String(duration),
-    }});
-  } finally {
-    try { socket?.close(); } catch {}
-    if (closeWhenDone) await env.BROWSER.closeSession(sessionId).catch(() => {});
-  }
-}
-
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     // Support the existing secret binding, which was created with a trailing period.
     const dashboardPassword = env.DASHBOARD_PASSWORD || env["DASHBOARD_PASSWORD."];
@@ -570,22 +434,41 @@ export default {
       } catch(error) { return json({error:"Interactive screenshot failed.",detail:String(error?.message||error)},502); }
     }
 
-    if (url.pathname === "/api/record" && request.method === "POST") {
+    if (url.pathname === "/api/record-stream" && request.headers.get("Upgrade") === "websocket") {
       if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
-      let body;
-      try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
-      let target;
-      try { target = validateTarget(body.url || ""); } catch (error) { return json({ error: error.message }, 400); }
-      const width = Number(body.width), height = Number(body.height), scale = Number(body.scale), duration = Number(body.duration);
-      if (!Number.isInteger(width) || width < 320 || width > 2560 ||
-          !Number.isInteger(height) || height < 320 || height > 4000 ||
-          ![1, 2, 3].includes(scale) || ![5, 10, 15, 20].includes(duration)) {
-        return json({ error: "Viewport, scale, or recording duration is outside the allowed range." }, 400);
+      const width=Number(url.searchParams.get("width")),height=Number(url.searchParams.get("height")),scale=Number(url.searchParams.get("scale"));
+      const duration=Number(url.searchParams.get("duration")),autoScroll=url.searchParams.get("autoScroll")==="1";
+      if(!Number.isInteger(width)||width<320||width>2560||!Number.isInteger(height)||height<320||height>4000||![1,2,3].includes(scale)||![5,10,15,20].includes(duration)) return json({error:"Invalid recording settings."},400);
+      let sessionId=url.searchParams.get("sessionId"),targetId=url.searchParams.get("targetId"),owned=false;
+      try {
+        if(!sessionId||!targetId) {
+          const target=validateTarget(url.searchParams.get("url")||"");
+          const opened=await createBrowserUseSession(env,width,height,scale,target.toString());
+          sessionId=opened.sessionId;targetId=opened.targetId;owned=true;
+        }
+        const pair=new WebSocketPair(),client=pair[0],server=pair[1];
+        server.accept();
+        const safeSend=(data,isFrame=false)=>{
+          try { if(server.readyState===1&&(!isFrame||server.bufferedAmount<750000)) server.send(JSON.stringify(data)); } catch {}
+        };
+        const task=(async()=>{
+          try {
+            await streamBrowserUseRecording(env,sessionId,targetId,width,height,scale,duration,autoScroll,data=>safeSend({type:"frame",data},true));
+            safeSend({type:"done"});
+          } catch(error) {
+            safeSend({type:"error",message:String(error?.message||error).slice(0,400)});
+          } finally {
+            if(owned) await stopBrowserUseSession(env,sessionId).catch(()=>{});
+            try { server.close(1000,"Recording finished"); } catch {}
+          }
+        })();
+        ctx.waitUntil(task);
+        return new Response(null,{status:101,webSocket:client});
+      } catch(error) {
+        if(owned&&sessionId) await stopBrowserUseSession(env,sessionId).catch(()=>{});
+        return json({error:"Could not start screen recording.",detail:String(error?.message||error)},502);
       }
-      try { const existing=body.sessionId&&body.targetId?{sessionId:body.sessionId,targetId:body.targetId}:null; return await recordWebsite(target, width, height, scale, duration, body.autoScroll === true, env, existing); }
-      catch (error) { return json({ error: "Screen recording failed.", detail: String(error?.message || error) }, 502); }
     }
-
 
     if (url.pathname === "/api/capture-split" && request.method === "POST") {
       if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
