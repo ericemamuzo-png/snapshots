@@ -180,11 +180,10 @@ $('closeBrowseBtn').addEventListener('click',async()=>{
   activeBrowserSession=null;openLink.hidden=true;openLink.removeAttribute('href');$('browseStatus').textContent='Browser session stopped. Provider billing has ended.';btn.disabled=false;$('browseBtn').disabled=false;
  }catch(err){$('browseStatus').textContent=String(err.message||err);btn.disabled=false;}
 });
-window.addEventListener('pagehide',()=>{
- if(activeBrowserSession){
-  fetch('/api/browse-close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(activeBrowserSession),keepalive:true}).catch(()=>{});
- }
-});
+// Do not close the cloud browser on pagehide. Mobile Chrome/PWA may fire
+// page lifecycle events while handing off to the live browser tab. The
+// explicit Close button and logout handler stop sessions; provider timeout
+// remains the fallback if the app is abandoned.
 $('captureForm').addEventListener('submit',e=>e.preventDefault());
 let lastVideoUrl=null;
 let convertedVideoUrl=null;
