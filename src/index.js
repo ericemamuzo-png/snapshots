@@ -124,7 +124,11 @@ $('getStarted').addEventListener('click',()=>{welcome.style.display='none';appSh
 const login=$('login'),app=$('app'),logout=$('logout');
 async function check(){try{const r=await fetch('/api/session');const d=await r.json();if(d.authenticated){welcome.style.display='none';aboutPage.style.display='none';faqPage.style.display='none';appShell.hidden=false;login.hidden=true;app.hidden=false;logout.hidden=false;}else{welcome.style.display='flex';appShell.hidden=true;login.hidden=false;app.hidden=true;logout.hidden=true;}}catch{welcome.style.display='flex';appShell.hidden=true;}}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginBtn').disabled=true;$('loginStatus').textContent='Signing in…';try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('password').value})});const d=await r.json();if(!r.ok)throw Error(d.error||'Sign-in failed');$('password').value='';$('loginStatus').textContent='';await check();}catch(err){$('loginStatus').textContent=err.message;}finally{$('loginBtn').disabled=false;}});
-logout.addEventListener('click',async()=>{closeMenu();await fetch('/api/logout',{method:'POST'});$('preview').style.display='none';await check();});
+logout.addEventListener('click',async()=>{
+ closeMenu();
+ if(activeBrowserSession){try{await fetch('/api/browse-close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(activeBrowserSession)});}catch{}activeBrowserSession=null;}
+ await fetch('/api/logout',{method:'POST'});$('preview').style.display='none';await check();
+});
 // Obsolete checkbox listeners removed; capture modes now use dedicated buttons.
 const presets={mobile:[390,844],tablet:[820,1180],desktop:[1440,1000]};
 document.querySelectorAll('[data-preset]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-preset]').forEach(x=>x.classList.toggle('active',x===b));const d=presets[b.dataset.preset];$('width').value=d[0];$('height').value=d[1];}));
@@ -163,9 +167,9 @@ $('browseBtn').addEventListener('click',async()=>{
   if(!d.sessionId||!d.targetId||!d.liveUrl)throw Error('The browser provider returned an incomplete session.');
   activeBrowserSession={sessionId:d.sessionId,targetId:d.targetId};
   openLink.href=d.liveUrl;openLink.hidden=false;
-  $('url').value=raw;$('browseStatus').textContent='Browser ready. Tap “Open live browser tab”. After browsing, return here without closing that tab.';$('closeBrowseBtn').disabled=false;
+  $('url').value=raw;$('browseStatus').textContent='Browser ready. Tap “Open live browser tab”. After browsing, return here without closing that tab.';$('closeBrowseBtn').disabled=false;$('browseBtn').disabled=true;
  }catch(err){$('browseStatus').textContent=String(err.message||err);}
- finally{btn.disabled=false;btn.textContent='Start interactive browser';}
+ finally{btn.disabled=!!activeBrowserSession;btn.textContent='Start interactive browser';}
 });
 $('closeBrowseBtn').addEventListener('click',async()=>{
  if(!activeBrowserSession)return;
@@ -173,8 +177,13 @@ $('closeBrowseBtn').addEventListener('click',async()=>{
  try{
   const r=await fetch('/api/browse-close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(activeBrowserSession)});
   const d=await r.json();if(!r.ok)throw Error((d.error||'Could not close session.')+(d.detail?' '+d.detail:''));
-  activeBrowserSession=null;openLink.hidden=true;openLink.removeAttribute('href');$('browseStatus').textContent='Browser session stopped. Provider billing has ended.';btn.disabled=true;
+  activeBrowserSession=null;openLink.hidden=true;openLink.removeAttribute('href');$('browseStatus').textContent='Browser session stopped. Provider billing has ended.';btn.disabled=false;$('browseBtn').disabled=false;
  }catch(err){$('browseStatus').textContent=String(err.message||err);btn.disabled=false;}
+});
+window.addEventListener('pagehide',()=>{
+ if(activeBrowserSession){
+  fetch('/api/browse-close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(activeBrowserSession),keepalive:true}).catch(()=>{});
+ }
 });
 $('captureForm').addEventListener('submit',e=>e.preventDefault());
 let lastVideoUrl=null;
