@@ -75,7 +75,7 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 <div class="options"><label><input id="autoScroll" type="checkbox" checked> Automatically scroll through the page</label></div>
 <button type="button" class="secondary" id="recordBtn">Record screen (MP4 · silent)</button>
 <div class="status" id="recordStatus" role="status"></div>
-<div class="video-preview" id="videoPreview" style="display:none"><strong>Recording ready</strong><div id="videoMeta" class="small"></div><video id="recordedVideo" controls playsinline></video><div class="video-actions"><a id="videoDownload" class="secondary" download="website-recording.mp4">Save MP4</a></div></div>
+<div class="video-preview" id="videoPreview" style="display:none"><strong>Recording ready</strong><div id="videoMeta" class="small"></div><video id="recordedVideo" controls playsinline></video><div class="video-actions"><a id="videoDownload" class="secondary" download="website-recording.mp4">Save MP4</a><button type="button" id="convertBtn" class="secondary">Prepare Android-compatible MP4</button></div><div class="small" id="convertStatus"></div></div>
 </div>
 <div class="status" id="status" role="status"></div>
 <div class="preview" id="preview"><strong>Screenshot ready</strong><div id="meta" class="small"></div><img id="shot" alt="Captured website screenshot"><div class="preview-actions"><a id="download" class="secondary" download="website-snapshot.png">Save PNG</a><button id="again" class="secondary">Capture another</button></div></div>
@@ -93,6 +93,59 @@ $('width').addEventListener('input',()=>document.querySelectorAll('[data-preset]
 $('height').addEventListener('input',()=>document.querySelectorAll('[data-preset]').forEach(x=>x.classList.remove('active')));
 $('captureForm').addEventListener('submit',async e=>{e.preventDefault();const btn=$('captureBtn');btn.disabled=true;btn.textContent='Capturing…';$('status').textContent='Opening the website and rendering its page…';$('preview').style.display='none';try{const r=await fetch('/api/capture',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('url').value,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value),fullPage:$('fullPage').checked})});if(!r.ok){let m='Capture failed';try{m=(await r.json()).error||m;}catch{}throw Error(m);}const blob=await r.blob();if(!blob.type.includes('image/png'))throw Error('The server did not return a PNG image.');const objectUrl=URL.createObjectURL(blob);$('shot').src=objectUrl;$('download').href=objectUrl;$('download').download=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-')+'-snapshot.png';$('meta').textContent=$('width').value+' × '+$('height').value+' px viewport · '+(blob.size/1024).toFixed(1)+' KB PNG';$('preview').style.display='block';$('status').textContent='Capture completed.';}catch(err){$('status').textContent=err.message;if(err.message==='Unauthorized')await check();}finally{btn.disabled=false;btn.textContent='Capture screenshot';}});
 let lastVideoUrl=null;
+let convertedVideoUrl=null;
+function supportedH264Mp4Type(){
+  if(!window.MediaRecorder||!MediaRecorder.isTypeSupported)return '';
+  return ['video/mp4;codecs=avc1.42E01E','video/mp4;codecs=avc1','video/mp4'].find(type=>MediaRecorder.isTypeSupported(type))||'';
+}
+$('convertBtn').addEventListener('click',async()=>{
+  const btn=$('convertBtn'),video=$('recordedVideo'),status=$('convertStatus');
+  const mime=supportedH264Mp4Type();
+  if(!mime){status.textContent='This browser does not expose an H.264 MP4 encoder. The original recording is unchanged.';return;}
+  if(typeof video.captureStream!=='function'&&typeof video.mozCaptureStream!=='function'){
+    status.textContent='This browser cannot stream the preview into its video encoder. The original recording is unchanged.';return;
+  }
+  btn.disabled=true;btn.textContent='Converting…';status.textContent='Re-encoding the recording as H.264. Keep this page open.';
+  let recorder,stream;
+  try{
+    video.pause();video.currentTime=0;
+    stream=(video.captureStream||video.mozCaptureStream).call(video);
+    const chunks=[];
+    recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:2500000});
+    const finished=new Promise((resolve,reject)=>{
+      recorder.addEventListener('dataavailable',e=>{if(e.data&&e.data.size)chunks.push(e.data);});
+      recorder.addEventListener('error',e=>reject(e.error||new Error('H.264 encoding failed.')));
+      recorder.addEventListener('stop',()=>resolve(),{once:true});
+    });
+    recorder.start(1000);
+    await video.play();
+    await new Promise((resolve,reject)=>{
+      const onEnded=()=>{cleanup();resolve();};
+      const onError=()=>{cleanup();reject(new Error('The preview could not be decoded during conversion.'));};
+      const cleanup=()=>{video.removeEventListener('ended',onEnded);video.removeEventListener('error',onError);};
+      video.addEventListener('ended',onEnded,{once:true});
+      video.addEventListener('error',onError,{once:true});
+    });
+    if(recorder.state!=='inactive')recorder.stop();
+    await finished;
+    const blob=new Blob(chunks,{type:recorder.mimeType||mime});
+    if(!blob.size||!blob.type.includes('mp4'))throw new Error('The browser did not produce an MP4 file.');
+    if(convertedVideoUrl)URL.revokeObjectURL(convertedVideoUrl);
+    convertedVideoUrl=URL.createObjectURL(blob);
+    const host=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-');
+    $('videoDownload').href=convertedVideoUrl;
+    $('videoDownload').download=host+'-screen-recording-h264.mp4';
+    $('videoMeta').textContent=$('recordDuration').value+' seconds · '+(blob.size/1024).toFixed(1)+' KB · H.264 MP4 (silent)';
+    status.textContent='H.264 conversion completed. Save the converted MP4.';
+    btn.textContent='H.264 MP4 ready';
+  }catch(err){
+    status.textContent='Conversion failed: '+err.message+' The original recording remains available.';
+    btn.textContent='Retry H.264 conversion';
+  }finally{
+    stream?.getTracks().forEach(track=>track.stop());
+    btn.disabled=false;
+  }
+});
 $('recordBtn').addEventListener('click',async()=>{
   const btn=$('recordBtn');
   if(!$('url').value){$('recordStatus').textContent='Enter a website URL first.';$('url').focus();return;}
@@ -105,7 +158,7 @@ $('recordBtn').addEventListener('click',async()=>{
     lastVideoUrl=URL.createObjectURL(blob);$('recordedVideo').src=lastVideoUrl;$('videoDownload').href=lastVideoUrl;
     const host=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-');$('videoDownload').download=host+'-screen-recording.mp4';
     $('videoMeta').textContent=$('recordDuration').value+' seconds · '+(blob.size/1024).toFixed(1)+' KB · MP4 video (silent)';
-    $('videoPreview').style.display='block';$('recordStatus').textContent='Recording completed.';
+    $('videoPreview').style.display='block';$('recordStatus').textContent='Recording completed.';$('convertStatus').textContent=supportedH264Mp4Type()&&typeof $('recordedVideo').captureStream==='function'?'H.264 export is available on this browser.':'H.264 export is not available in this browser; original AV1 recording is unchanged.';$('convertBtn').disabled=!supportedH264Mp4Type()||typeof $('recordedVideo').captureStream!=='function';$('convertBtn').textContent='Prepare Android-compatible MP4';
   }catch(err){$('recordStatus').textContent=err.message;if(err.message==='Unauthorized')await check();}
   finally{btn.disabled=false;btn.textContent='Record screen (MP4 · silent)';}
 });
