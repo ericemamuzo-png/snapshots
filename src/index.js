@@ -39,6 +39,12 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 .status{margin-top:14px;color:#666;font-size:13px;min-height:20px}
 .preview{display:none;margin-top:24px;border-top:1px solid #eee;padding-top:20px}
 .preview img{display:block;max-width:100%;max-height:620px;object-fit:contain;margin:14px auto;border:1px solid #eee;border-radius:8px;background:#f4f4f4}
+.recording-controls{margin-top:22px;padding-top:18px;border-top:1px solid #eee}
+.recording-controls .secondary{width:100%;height:46px;font-weight:600}
+.video-preview{margin-top:18px}
+.video-preview video{display:block;width:100%;max-height:520px;background:#111;border-radius:10px;margin:12px 0}
+.video-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+
 .preview-actions{display:flex;gap:10px;flex-wrap:wrap}
 .small{font-size:12px;color:#888;margin-top:22px}
 #login{max-width:420px;margin:12vh auto}#app[hidden],#login[hidden]{display:none}
@@ -49,7 +55,7 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 <section id="login" class="panel" hidden><h1>Private dashboard</h1><p class="sub">Sign in to use your screenshot service.</p>
 <form id="loginForm"><label for="password">Dashboard password</label><input id="password" type="password" autocomplete="current-password" required><button class="primary" id="loginBtn">Sign in</button></form><div class="status" id="loginStatus"></div></section>
 <section id="app" hidden><div class="panel">
-<h1>Capture a website</h1><p class="sub">Render a live website and save it as a PNG image.</p>
+<h1>Capture a website</h1><p class="sub">Capture a rendered PNG or record a short MP4 walkthrough.</p>
 <form id="captureForm">
 <label for="url">Website URL</label><input id="url" type="url" placeholder="https://example.com" required>
 <label>Viewport preset</label><div class="presets">
@@ -62,7 +68,16 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 <label for="scale">Image quality / scale</label><select id="scale"><option value="1">1× — smaller file</option><option value="2" selected>2× — recommended</option><option value="3">3× — highest resolution</option></select>
 <div class="options"><label><input id="fullPage" type="checkbox"> Capture full page</label></div>
 <button class="primary" id="captureBtn">Capture screenshot</button>
-</form><div class="status" id="status" role="status"></div>
+</form>
+<div class="recording-controls">
+<label for="recordDuration">Screen recording duration</label>
+<select id="recordDuration"><option value="5">5 seconds</option><option value="10" selected>10 seconds</option><option value="15">15 seconds</option><option value="20">20 seconds</option></select>
+<div class="options"><label><input id="autoScroll" type="checkbox" checked> Automatically scroll through the page</label></div>
+<button type="button" class="secondary" id="recordBtn">Record screen (MP4 · silent)</button>
+<div class="status" id="recordStatus" role="status"></div>
+<div class="video-preview" id="videoPreview" style="display:none"><strong>Recording ready</strong><div id="videoMeta" class="small"></div><video id="recordedVideo" controls playsinline></video><div class="video-actions"><a id="videoDownload" class="secondary" download="website-recording.mp4">Save MP4</a></div></div>
+</div>
+<div class="status" id="status" role="status"></div>
 <div class="preview" id="preview"><strong>Screenshot ready</strong><div id="meta" class="small"></div><img id="shot" alt="Captured website screenshot"><div class="preview-actions"><a id="download" class="secondary" download="website-snapshot.png">Save PNG</a><button id="again" class="secondary">Capture another</button></div></div>
 </div><p class="small">Only capture websites you are authorized to access. Private and local network addresses are blocked.</p></section>
 </main>
@@ -77,6 +92,23 @@ document.querySelectorAll('[data-preset]').forEach(b=>b.addEventListener('click'
 $('width').addEventListener('input',()=>document.querySelectorAll('[data-preset]').forEach(x=>x.classList.remove('active')));
 $('height').addEventListener('input',()=>document.querySelectorAll('[data-preset]').forEach(x=>x.classList.remove('active')));
 $('captureForm').addEventListener('submit',async e=>{e.preventDefault();const btn=$('captureBtn');btn.disabled=true;btn.textContent='Capturing…';$('status').textContent='Opening the website and rendering its page…';$('preview').style.display='none';try{const r=await fetch('/api/capture',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('url').value,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value),fullPage:$('fullPage').checked})});if(!r.ok){let m='Capture failed';try{m=(await r.json()).error||m;}catch{}throw Error(m);}const blob=await r.blob();if(!blob.type.includes('image/png'))throw Error('The server did not return a PNG image.');const objectUrl=URL.createObjectURL(blob);$('shot').src=objectUrl;$('download').href=objectUrl;$('download').download=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-')+'-snapshot.png';$('meta').textContent=$('width').value+' × '+$('height').value+' px viewport · '+(blob.size/1024).toFixed(1)+' KB PNG';$('preview').style.display='block';$('status').textContent='Capture completed.';}catch(err){$('status').textContent=err.message;if(err.message==='Unauthorized')await check();}finally{btn.disabled=false;btn.textContent='Capture screenshot';}});
+let lastVideoUrl=null;
+$('recordBtn').addEventListener('click',async()=>{
+  const btn=$('recordBtn');
+  if(!$('url').value){$('recordStatus').textContent='Enter a website URL first.';$('url').focus();return;}
+  btn.disabled=true;btn.textContent='Recording…';$('recordStatus').textContent='Opening the website and recording its screen…';$('videoPreview').style.display='none';
+  try{
+    const r=await fetch('/api/record',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('url').value,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value),duration:Number($('recordDuration').value),autoScroll:$('autoScroll').checked})});
+    if(!r.ok){let m='Screen recording failed';try{m=(await r.json()).error||m;}catch{}throw Error(m);}
+    const blob=await r.blob();if(!blob.type.includes('video/mp4'))throw Error('The server did not return an MP4 video.');
+    if(lastVideoUrl)URL.revokeObjectURL(lastVideoUrl);
+    lastVideoUrl=URL.createObjectURL(blob);$('recordedVideo').src=lastVideoUrl;$('videoDownload').href=lastVideoUrl;
+    const host=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-');$('videoDownload').download=host+'-screen-recording.mp4';
+    $('videoMeta').textContent=$('recordDuration').value+' seconds · '+(blob.size/1024).toFixed(1)+' KB · MP4 video (silent)';
+    $('videoPreview').style.display='block';$('recordStatus').textContent='Recording completed.';
+  }catch(err){$('recordStatus').textContent=err.message;if(err.message==='Unauthorized')await check();}
+  finally{btn.disabled=false;btn.textContent='Record screen (MP4 · silent)';}
+});
 $('again').addEventListener('click',()=>$('url').focus());
 check();
 </script></body></html>`;
@@ -147,6 +179,103 @@ async function capture(target, width, height, scale, fullPage, env) {
     "Content-Type": "image/png", "Content-Disposition": `attachment; filename="${filename}"`,
     "Cache-Control": "no-store",
   }});
+}
+
+async function recordWebsite(target, width, height, scale, duration, autoScroll, env) {
+  const durationMs = duration * 1000;
+  const session = await env.BROWSER.acquire({ targets: true, keepAlive: Math.min(1200000, durationMs + 60000) });
+  const sessionId = session.sessionId;
+  let socket;
+  let nextId = 0;
+  const pending = new Map();
+  const send = (method, params = {}) => {
+    const id = ++nextId;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error("CDP timeout: " + method)); }, 20000);
+      pending.set(id, { resolve, reject, timer });
+      try { socket.send(JSON.stringify({ id, method, params })); }
+      catch (error) { clearTimeout(timer); pending.delete(id); reject(error); }
+    });
+  };
+  try {
+    const pageTarget = (session.targets || []).find(t => t.type === "page");
+    if (!pageTarget) throw new Error("Browser session did not return a page target.");
+    const connection = await env.BROWSER.connectSession(sessionId, { targetId: pageTarget.id });
+    const upgrade = await connection.webSocket.fetch("http://host", { headers: { Upgrade: "websocket" } });
+    if (!upgrade.webSocket) throw new Error("Browser Run did not return a CDP WebSocket.");
+    socket = upgrade.webSocket;
+    socket.accept();
+    socket.addEventListener("message", event => {
+      let msg;
+      try { msg = JSON.parse(String(event.data)); } catch { return; }
+      if (msg.id && pending.has(msg.id)) {
+        const item = pending.get(msg.id); pending.delete(msg.id); clearTimeout(item.timer);
+        if (msg.error) item.reject(new Error(msg.error.message || "Browser command failed."));
+        else item.resolve(msg.result || {});
+      }
+    });
+    socket.addEventListener("close", () => {
+      for (const item of pending.values()) { clearTimeout(item.timer); item.reject(new Error("Browser connection closed.")); }
+      pending.clear();
+    });
+    await send("Page.enable");
+    await send("Emulation.setDeviceMetricsOverride", {
+      width, height, deviceScaleFactor: scale, mobile: width <= 600,
+      screenWidth: width, screenHeight: height,
+    });
+    await send("Page.navigate", { url: target.toString() });
+    await new Promise(resolve => setTimeout(resolve, 1400));
+    const effectiveScale = Math.min(scale, 4096 / width, 4096 / height, Math.sqrt(16000000 / (width * height)));
+    const maxWidth = Math.max(2, Math.floor(width * effectiveScale / 2) * 2);
+    const maxHeight = Math.max(2, Math.floor(height * effectiveScale / 2) * 2);
+    const started = await send("Page.startScreenRecording", { audio: false, maxWidth, maxHeight, frameRate: 24 });
+    if (!started.stream) throw new Error("The browser did not create a recording stream.");
+    if (autoScroll) {
+      const expression = `(() => {
+        const root = document.scrollingElement || document.documentElement;
+        const start = performance.now(), duration = ${durationMs};
+        const maxScroll = Math.max(0, root.scrollHeight - window.innerHeight);
+        function step(now) {
+          const p = Math.min(1, (now - start) / duration);
+          root.scrollTop = maxScroll * p;
+          if (p < 1) requestAnimationFrame(step);
+        }
+        requestAnimationFrame(step);
+        return true;
+      })()`;
+      await send("Runtime.evaluate", { expression, returnByValue: true });
+    }
+    await new Promise(resolve => setTimeout(resolve, durationMs));
+    const stopped = await send("Page.stopScreenRecording");
+    const handle = stopped.stream || started.stream;
+    const chunks = [];
+    let totalBytes = 0, eof = false, reads = 0;
+    while (!eof && reads < 512 && totalBytes < 32 * 1024 * 1024) {
+      const chunk = await send("IO.read", { handle, size: 65536 });
+      const bytes = chunk.base64Encoded
+        ? Uint8Array.from(atob(chunk.data), c => c.charCodeAt(0))
+        : Uint8Array.from(chunk.data || "", c => c.charCodeAt(0));
+      if (bytes.length) { chunks.push(bytes); totalBytes += bytes.length; }
+      eof = !!chunk.eof; reads++;
+      if (!bytes.length && !eof) throw new Error("The recording stream stopped returning data before completion.");
+    }
+    await send("IO.close", { handle }).catch(() => {});
+    if (!eof) throw new Error("Recording exceeded the 32 MB limit or the browser stream did not finish.");
+    if (totalBytes < 16) throw new Error("The browser returned an empty recording.");
+    const video = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) { video.set(chunk, offset); offset += chunk.length; }
+    if (String.fromCharCode(video[4], video[5], video[6], video[7]) !== "ftyp") throw new Error("The browser returned an invalid MP4 file.");
+    const filename = (target.hostname.replace(/[^a-z0-9.-]/gi, "-") || "website") + "-screen-recording.mp4";
+    return new Response(video, { status: 200, headers: {
+      "Content-Type": "video/mp4", "Content-Length": String(video.byteLength),
+      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Cache-Control": "no-store", "X-Recording-Duration": String(duration),
+    }});
+  } finally {
+    try { socket?.close(); } catch {}
+    await env.BROWSER.closeSession(sessionId).catch(() => {});
+  }
 }
 
 export default {
@@ -239,6 +368,22 @@ export default {
     if (url.pathname === "/api/logout" && request.method === "POST") {
       return json({ authenticated: false }, 200, { "Set-Cookie": "snap_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" });
     }
+    if (url.pathname === "/api/record" && request.method === "POST") {
+      if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
+      let target;
+      try { target = validateTarget(body.url || ""); } catch (error) { return json({ error: error.message }, 400); }
+      const width = Number(body.width), height = Number(body.height), scale = Number(body.scale), duration = Number(body.duration);
+      if (!Number.isInteger(width) || width < 320 || width > 2560 ||
+          !Number.isInteger(height) || height < 320 || height > 4000 ||
+          ![1, 2, 3].includes(scale) || ![5, 10, 15, 20].includes(duration)) {
+        return json({ error: "Viewport, scale, or recording duration is outside the allowed range." }, 400);
+      }
+      try { return await recordWebsite(target, width, height, scale, duration, body.autoScroll === true, env); }
+      catch (error) { return json({ error: "Screen recording failed.", detail: String(error?.message || error) }, 502); }
+    }
+
     if (url.pathname === "/api/capture" && request.method === "POST") {
       if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
       let body;
