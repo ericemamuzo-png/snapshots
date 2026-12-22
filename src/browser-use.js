@@ -38,7 +38,7 @@ async function getPageTarget(cdpUrl, targetId = null) {
   return page;
 }
 
-async function connectTarget(webSocketDebuggerUrl) {
+async function connectTarget(webSocketDebuggerUrl, onEvent = null) {
   const endpoint = new URL(webSocketDebuggerUrl);
   endpoint.protocol = "https:";
   const response = await fetch(endpoint, { headers: { Upgrade: "websocket" } });
@@ -54,7 +54,8 @@ async function connectTarget(webSocketDebuggerUrl) {
   socket.addEventListener("message", event => {
     let message;
     try { message = JSON.parse(String(event.data)); } catch { return; }
-    if (!message.id || !pending.has(message.id)) return;
+    if (!message.id) { onEvent?.(message); return; }
+    if (!pending.has(message.id)) return;
     const item = pending.get(message.id);
     pending.delete(message.id);
     clearTimeout(item.timer);
@@ -125,14 +126,14 @@ export async function createBrowserUseSession(env, width, height, scale, initial
   }
 }
 
-export async function connectBrowserUseSession(env, sessionId, targetId) {
+export async function connectBrowserUseSession(env, sessionId, targetId, onEvent = null) {
   if (typeof sessionId !== "string" || !/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error("Invalid browser session.");
   const session = await api(env, "/browsers/" + encodeURIComponent(sessionId));
   if (!["active", "running"].includes(String(session.status || "").toLowerCase()) || !session.cdpUrl) {
     throw new Error("Browser session is not active (provider status: " + String(session.status || "unknown") + "). Open the website again.");
   }
   const page = await getPageTarget(session.cdpUrl, targetId);
-  return connectTarget(page.webSocketDebuggerUrl);
+  return connectTarget(page.webSocketDebuggerUrl, onEvent);
 }
 
 export async function captureBrowserUsePage(env, sessionId, targetId, width, height, scale, fullPage = false) {
@@ -211,5 +212,58 @@ export async function captureBrowserUseStandalone(env, url, width, height, scale
     }
   } finally {
     await stopBrowserUseSession(env, session.id).catch(() => {});
+  }
+}
+
+export async function streamBrowserUseRecording(env, sessionId, targetId, width, height, scale, duration, autoScroll, onFrame) {
+  let connection;
+  try {
+    connection = await connectBrowserUseSession(env, sessionId, targetId, message => {
+      if (message.method !== "Page.screencastFrame") return;
+      const params = message.params || {};
+      if (params.data) onFrame(params.data);
+      if (params.sessionId) connection?.send("Page.screencastFrameAck", { sessionId: params.sessionId }).catch(() => {});
+    });
+    await connection.send("Page.enable");
+    await connection.send("Emulation.setDeviceMetricsOverride", {
+      width, height, deviceScaleFactor: scale, mobile: width <= 600,
+      screenWidth: width, screenHeight: height,
+    });
+    const effectiveScale = Math.min(scale, 4096 / width, 4096 / height);
+    await connection.send("Page.startScreencast", {
+      format: "jpeg",
+      quality: 82,
+      maxWidth: Math.max(320, Math.floor(width * effectiveScale)),
+      maxHeight: Math.max(320, Math.floor(height * effectiveScale)),
+      everyNthFrame: 2,
+    });
+    const durationMs = duration * 1000;
+    if (autoScroll) {
+      const expression = `(() => {
+        const root = document.scrollingElement || document.documentElement;
+        for (const el of [document.documentElement, document.body, root]) {
+          if (!el) continue;
+          el.style.setProperty("scroll-behavior", "auto", "important");
+          el.style.setProperty("scroll-snap-type", "none", "important");
+          el.style.setProperty("overflow-anchor", "none", "important");
+        }
+        const startScroll = Math.max(0, root.scrollTop || window.scrollY || 0);
+        const maxScroll = Math.max(startScroll, root.scrollHeight - window.innerHeight);
+        const distance = maxScroll - startScroll;
+        const startedAt = performance.now();
+        function step(now) {
+          const progress = Math.min(1, Math.max(0, (now - startedAt) / ${durationMs}));
+          root.scrollTop = startScroll + distance * progress;
+          if (progress < 1) requestAnimationFrame(step);
+        }
+        requestAnimationFrame(step);
+        return { startScroll, maxScroll };
+      })()`;
+      await connection.send("Runtime.evaluate", { expression, returnByValue: true });
+    }
+    await new Promise(resolve => setTimeout(resolve, durationMs));
+    await connection.send("Page.stopScreencast").catch(() => {});
+  } finally {
+    try { connection?.socket.close(); } catch {}
   }
 }
