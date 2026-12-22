@@ -239,27 +239,33 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
     });
     const durationMs = duration * 1000;
     if (autoScroll) {
-      const expression = `(() => {
-        const root = document.scrollingElement || document.documentElement;
-        for (const el of [document.documentElement, document.body, root]) {
-          if (!el) continue;
-          el.style.setProperty("scroll-behavior", "auto", "important");
-          el.style.setProperty("scroll-snap-type", "none", "important");
-          el.style.setProperty("overflow-anchor", "none", "important");
-        }
-        const startScroll = Math.max(0, root.scrollTop || window.scrollY || 0);
-        const maxScroll = Math.max(startScroll, root.scrollHeight - window.innerHeight);
-        const distance = maxScroll - startScroll;
-        const startedAt = performance.now();
-        function step(now) {
-          const progress = Math.min(1, Math.max(0, (now - startedAt) / ${durationMs}));
-          root.scrollTop = startScroll + distance * progress;
-          if (progress < 1) requestAnimationFrame(step);
-        }
-        requestAnimationFrame(step);
-        return { startScroll, maxScroll };
-      })()`;
-      await connection.send("Runtime.evaluate", { expression, returnByValue: true });
+      const metrics = await connection.send("Runtime.evaluate", {
+        expression: `(() => {
+          const root = document.scrollingElement || document.documentElement;
+          const startScroll = Math.max(0, root.scrollTop || window.scrollY || 0);
+          const maxScroll = Math.max(startScroll, root.scrollHeight - window.innerHeight);
+          return {
+            startScroll,
+            distance: maxScroll - startScroll,
+            viewportWidth: window.innerWidth,
+            viewportHeight: window.innerHeight
+          };
+        })()`,
+        returnByValue: true
+      });
+      const page = metrics.result?.result?.value || {};
+      const distance = Math.max(0, Number(page.distance) || 0);
+      if (distance > 0) {
+        const speed = Math.max(120, Math.min(2400, Math.round(distance / Math.max(1, duration))));
+        await connection.send("Input.synthesizeScrollGesture", {
+          x: Math.max(1, Math.floor((Number(page.viewportWidth) || width) / 2)),
+          y: Math.max(1, Math.floor((Number(page.viewportHeight) || height) * 0.65)),
+          yDistance: -distance,
+          speed,
+          gestureSourceType: "touch",
+          preventFling: true
+        });
+      }
     }
     await new Promise(resolve => setTimeout(resolve, durationMs));
     await connection.send("Page.stopScreencast").catch(() => {});
