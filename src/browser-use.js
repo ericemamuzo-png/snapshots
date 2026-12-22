@@ -125,3 +125,53 @@ export async function stopBrowserUseSession(env, sessionId) {
   if (typeof sessionId !== "string" || !/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error("Invalid browser session.");
   await api(env, "/browsers/" + encodeURIComponent(sessionId), { method: "PATCH", body: { action: "stop" } });
 }
+
+
+export async function streamBrowserUseRecording(env, sessionId, targetId, width, height, scale, duration, autoScroll, onFrame) {
+  let connection;
+  try {
+    connection = await connectBrowserUseSession(env, sessionId, targetId, message => {
+      if (message.method !== "Page.screencastFrame") return;
+      const params = message.params || {};
+      if (params.data) onFrame(params.data);
+      if (params.sessionId) connection?.send("Page.screencastFrameAck", { sessionId: params.sessionId }).catch(() => {});
+    });
+    await connection.send("Page.enable");
+    const effectiveScale = Math.min(scale, 4096 / width, 4096 / height);
+    await connection.send("Page.startScreencast", {
+      format: "jpeg",
+      quality: 70,
+      maxWidth: Math.max(320, Math.floor(width * effectiveScale)),
+      maxHeight: Math.max(320, Math.floor(height * effectiveScale)),
+      everyNthFrame: 1,
+    });
+    const durationMs = duration * 1000;
+    if (autoScroll) {
+      const expression = `(() => {
+        const root = document.scrollingElement || document.documentElement;
+        for (const el of [document.documentElement, document.body, root]) {
+          if (!el) continue;
+          el.style.setProperty("scroll-behavior", "auto", "important");
+          el.style.setProperty("scroll-snap-type", "none", "important");
+          el.style.setProperty("overflow-anchor", "none", "important");
+        }
+        const startScroll = Math.max(0, root.scrollTop || window.scrollY || 0);
+        const maxScroll = Math.max(startScroll, root.scrollHeight - window.innerHeight);
+        const distance = maxScroll - startScroll;
+        const startedAt = performance.now();
+        function step(now) {
+          const progress = Math.min(1, Math.max(0, (now - startedAt) / ${durationMs}));
+          root.scrollTop = startScroll + distance * progress;
+          if (progress < 1) requestAnimationFrame(step);
+        }
+        requestAnimationFrame(step);
+        return { startScroll, maxScroll };
+      })()`;
+      await connection.send("Runtime.evaluate", { expression, returnByValue: true });
+    }
+    await new Promise(resolve => setTimeout(resolve, durationMs));
+    await connection.send("Page.stopScreencast").catch(() => {});
+  } finally {
+    try { connection?.socket.close(); } catch {}
+  }
+}
