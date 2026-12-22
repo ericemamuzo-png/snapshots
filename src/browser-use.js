@@ -126,6 +126,33 @@ async function connectTarget(webSocketUrl, onEvent = null) {
   return { socket, send };
 }
 
+
+export async function startBrowserUseLiveView(env, sessionId, targetId, width, height, scale, onFrame) {
+  let connection;
+  connection = await connectBrowserUseSession(env, sessionId, targetId, message => {
+    if (message.method !== "Page.screencastFrame") return;
+    const params = message.params || {};
+    if (params.data) onFrame(params.data);
+    if (params.sessionId) connection?.send("Page.screencastFrameAck", { sessionId: params.sessionId }).catch(() => {});
+  });
+  try {
+    await connection.send("Page.enable");
+    await connection.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+    const effectiveScale = Math.min(scale, 4096 / width, 4096 / height);
+    await connection.send("Page.startScreencast", {
+      format: "jpeg",
+      quality: 92,
+      maxWidth: Math.max(320, Math.floor(width * effectiveScale)),
+      maxHeight: Math.max(320, Math.floor(height * effectiveScale)),
+      everyNthFrame: 1,
+    });
+    return connection;
+  } catch (error) {
+    try { connection.socket.close(); } catch {}
+    throw error;
+  }
+}
+
 export async function stopBrowserUseSession(env, sessionId) {
   if (typeof sessionId !== "string" || !/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error("Invalid browser session.");
   await api(env, "/browsers/" + encodeURIComponent(sessionId), { method: "PATCH", body: { action: "stop" } });
