@@ -161,6 +161,38 @@ export default {
     }
     if (url.pathname === "/health") return json({ service: "Snapshots", status: "ready" });
 
+    // TEMPORARY: one fixed-target MP4 compatibility probe. Remove immediately after testing.
+    if (url.pathname === "/__mp4_probe_7f31c9a2" && request.method === "GET") {
+      if (url.searchParams.get("key") !== "snapshots-mp4-probe-2026-12-22-9d4e") return json({ error: "Not found" }, 404);
+      const code = `async ({ send }) => {
+        const started = await send("Page.startScreenRecording", { audio: false, maxWidth: 1280, maxHeight: 720, frameRate: 12 });
+        await send("Page.navigate", { url: "https://the-kings-empire.vercel.app/properties.html" });
+        await new Promise(resolve => setTimeout(resolve, 5000));
+        const stopped = await send("Page.stopScreenRecording");
+        const handle = stopped.stream;
+        if (!handle) return { supported: false, reason: "No recording stream returned", start: started };
+        try {
+          const chunk = await send("IO.read", { handle, size: 128 });
+          const sample = chunk.base64Encoded ? atob(chunk.data).split("").map(c => c.charCodeAt(0)) : chunk.data.split("").map(c => c.charCodeAt(0));
+          const ascii = sample.slice(0, 32).map(n => n >= 32 && n <= 126 ? String.fromCharCode(n) : ".").join("");
+          return { supported: true, streamType: typeof handle, base64Encoded: !!chunk.base64Encoded, eof: !!chunk.eof, firstBytesAscii: ascii, sampleByteCount: sample.length, streamHandlePresent: true };
+        } finally {
+          await send("IO.close", { handle }).catch(() => {});
+        }
+      }`;
+      let sessionId;
+      try {
+        const result = await env.BROWSER.script(code, { timeout: 30000, keepAlive: 60000 });
+        sessionId = result.headers.get("cf-browser-session-id");
+        const payload = await result.json();
+        return json({ httpStatus: result.status, ...payload });
+      } catch (error) {
+        return json({ error: "MP4 probe failed", detail: String(error?.message || error) }, 502);
+      } finally {
+        if (sessionId) await env.BROWSER.closeSession(sessionId).catch(() => {});
+      }
+    }
+
     if (url.pathname === "/api/session" && request.method === "GET") {
       return json({ authenticated: await hasSession(request, dashboardPassword) });
     }
