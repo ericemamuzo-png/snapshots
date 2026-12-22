@@ -161,9 +161,9 @@ export default {
     }
     if (url.pathname === "/health") return json({ service: "Snapshots", status: "ready" });
 
-    // TEMPORARY: fixed-target native MP4 test over the documented Browser Run CDP WebSocket.
-    if (url.pathname === "/__native_mp4_probe_6d20" && request.method === "GET") {
-      if (url.searchParams.get("key") !== "native-mp4-probe-2026-12-22-0c7b") return json({ error: "Not found" }, 404);
+    // TEMPORARY: fixed-target full MP4 stream-read probe.
+    if (url.pathname === "/__full_mp4_probe_91e3" && request.method === "GET") {
+      if (url.searchParams.get("key") !== "full-mp4-probe-2026-12-22-3b8a") return json({ error: "Not found" }, 404);
       let sessionId;
       let socket;
       let nextId = 0;
@@ -176,8 +176,7 @@ export default {
         const connection = await env.BROWSER.connectSession(sessionId, { targetId: pageTarget.id });
         const response = await connection.webSocket.fetch("http://host", { headers: { Upgrade: "websocket" } });
         if (!response.webSocket) throw new Error("Browser Run did not return a CDP WebSocket");
-        socket = response.webSocket;
-        socket.accept();
+        socket = response.webSocket; socket.accept();
         socket.addEventListener("message", event => {
           const msg = JSON.parse(String(event.data));
           if (msg.id && pending.has(msg.id)) {
@@ -192,24 +191,31 @@ export default {
         function send(method, params = {}) {
           const id = ++nextId;
           return new Promise((resolve, reject) => {
-            const timer = setTimeout(() => { pending.delete(id); reject(new Error("CDP timeout: " + method)); }, 15000);
+            const timer = setTimeout(() => { pending.delete(id); reject(new Error("CDP timeout: " + method)); }, 20000);
             pending.set(id, { resolve, reject, timer });
             socket.send(JSON.stringify({ id, method, params }));
           });
         }
-        const started = await send("Page.startScreenRecording", { audio: false, maxWidth: 960, maxHeight: 540, frameRate: 12 });
+        await send("Page.startScreenRecording", { audio: false, maxWidth: 960, maxHeight: 540, frameRate: 12 });
         await send("Page.navigate", { url: "https://the-kings-empire.vercel.app/properties.html" });
-        await new Promise(resolve => setTimeout(resolve, 4500));
+        await new Promise(resolve => setTimeout(resolve, 5000));
         const stopped = await send("Page.stopScreenRecording");
-        const handle = stopped.stream;
-        if (!handle) return json({ started, stopped, error: "No recording stream returned" });
-        const chunk = await send("IO.read", { handle, size: 256 });
-        const raw = chunk.base64Encoded ? Uint8Array.from(atob(chunk.data), c => c.charCodeAt(0)) : Uint8Array.from(chunk.data, c => c.charCodeAt(0));
-        const ascii = Array.from(raw.slice(0, 48), n => n >= 32 && n <= 126 ? String.fromCharCode(n) : ".").join("");
-        await send("IO.close", { handle }).catch(() => {});
-        return json({ started, stopped, sampleBytes: raw.length, base64Encoded: !!chunk.base64Encoded, eof: !!chunk.eof, firstBytesAscii: ascii, firstBytesHex: Array.from(raw.slice(0, 16), n => n.toString(16).padStart(2,"0")).join("") });
+        if (!stopped.stream) throw new Error("No recording stream returned");
+        let totalBytes = 0, reads = 0, eof = false, first = "", last = "";
+        while (!eof && reads < 256 && totalBytes < 24 * 1024 * 1024) {
+          const chunk = await send("IO.read", { handle: stopped.stream, size: 65536 });
+          const bytes = chunk.base64Encoded
+            ? Uint8Array.from(atob(chunk.data), c => c.charCodeAt(0))
+            : Uint8Array.from(chunk.data, c => c.charCodeAt(0));
+          if (!first && bytes.length) first = Array.from(bytes.slice(0, 32), n => n.toString(16).padStart(2,"0")).join("");
+          if (bytes.length) last = Array.from(bytes.slice(-32), n => n.toString(16).padStart(2,"0")).join("");
+          totalBytes += bytes.length; reads++; eof = !!chunk.eof;
+          if (!bytes.length && !eof) break;
+        }
+        await send("IO.close", { handle: stopped.stream }).catch(() => {});
+        return json({ recordingStarted: true, recordingStopped: true, totalBytes, readOperations: reads, eof, firstBytesHex: first, lastBytesHex: last, completeWithinLimits: eof && totalBytes > 0 });
       } catch (error) {
-        return json({ error: "Native MP4 probe failed", detail: String(error?.message || error) }, 502);
+        return json({ error: "Full MP4 stream-read probe failed", detail: String(error?.message || error) }, 502);
       } finally {
         try { socket?.close(); } catch {}
         if (sessionId) await env.BROWSER.closeSession(sessionId).catch(() => {});
