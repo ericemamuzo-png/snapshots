@@ -66,7 +66,7 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 <div class="dimensions"><div><label for="width">Width (px)</label><input id="width" type="number" min="320" max="2560" value="390" required></div>
 <div><label for="height">Height (px)</label><input id="height" type="number" min="320" max="4000" value="844" required></div></div>
 <label for="scale">Image quality / scale</label><select id="scale"><option value="1">1× — smaller file</option><option value="2" selected>2× — recommended</option><option value="3">3× — highest resolution</option></select>
-<div class="options"><label><input id="fullPage" type="checkbox"> Capture full page</label></div>
+<div class="options"><label><input id="fullPage" type="checkbox"> Capture full page</label><label><input id="splitPage" type="checkbox"> Split page into separate screenshots (ZIP)</label></div>
 <button class="primary" id="captureBtn">Capture screenshot</button>
 </form>
 <div class="recording-controls">
@@ -91,7 +91,7 @@ const presets={mobile:[390,844],tablet:[820,1180],desktop:[1440,1000]};
 document.querySelectorAll('[data-preset]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-preset]').forEach(x=>x.classList.toggle('active',x===b));const d=presets[b.dataset.preset];$('width').value=d[0];$('height').value=d[1];}));
 $('width').addEventListener('input',()=>document.querySelectorAll('[data-preset]').forEach(x=>x.classList.remove('active')));
 $('height').addEventListener('input',()=>document.querySelectorAll('[data-preset]').forEach(x=>x.classList.remove('active')));
-$('captureForm').addEventListener('submit',async e=>{e.preventDefault();const btn=$('captureBtn');btn.disabled=true;btn.textContent='Capturing…';$('status').textContent='Opening the website and rendering its page…';$('preview').style.display='none';try{const r=await fetch('/api/capture',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('url').value,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value),fullPage:$('fullPage').checked})});if(!r.ok){let m='Capture failed';try{m=(await r.json()).error||m;}catch{}throw Error(m);}const blob=await r.blob();if(!blob.type.includes('image/png'))throw Error('The server did not return a PNG image.');const objectUrl=URL.createObjectURL(blob);$('shot').src=objectUrl;$('download').href=objectUrl;$('download').download=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-')+'-snapshot.png';$('meta').textContent=$('width').value+' × '+$('height').value+' px viewport · '+(blob.size/1024).toFixed(1)+' KB PNG';$('preview').style.display='block';$('status').textContent='Capture completed.';}catch(err){$('status').textContent=err.message;if(err.message==='Unauthorized')await check();}finally{btn.disabled=false;btn.textContent='Capture screenshot';}});
+$('captureForm').addEventListener('submit',async e=>{e.preventDefault();const btn=$('captureBtn');btn.disabled=true;btn.textContent='Capturing…';$('status').textContent='Opening the website and rendering its page…';$('preview').style.display='none';try{const split=$('splitPage').checked;const r=await fetch(split?'/api/capture-split':'/api/capture',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('url').value,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value),fullPage:$('fullPage').checked})});if(!r.ok){let m='Capture failed';try{m=(await r.json()).error||m;}catch{}throw Error(m);}const blob=await r.blob();const objectUrl=URL.createObjectURL(blob);if(split){if(!blob.type.includes('zip'))throw Error('The server did not return a ZIP archive.');const a=document.createElement('a');a.href=objectUrl;a.download=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-')+'-screenshots.zip';a.click();$('status').textContent='Separate screenshots downloaded as a ZIP archive.';}else{if(!blob.type.includes('image/png'))throw Error('The server did not return a PNG image.');$('shot').src=objectUrl;$('download').href=objectUrl;$('download').download=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-')+'-snapshot.png';$('meta').textContent=$('width').value+' × '+$('height').value+' px viewport · '+(blob.size/1024).toFixed(1)+' KB PNG';$('preview').style.display='block';$('status').textContent='Capture completed.';}}catch(err){$('status').textContent=err.message;if(err.message==='Unauthorized')await check();}finally{btn.disabled=false;btn.textContent='Capture screenshot';}});
 let lastVideoUrl=null;
 let convertedVideoUrl=null;
 function supportedH264Mp4Type(){
@@ -215,6 +215,62 @@ async function hasSession(request, secret) {
     const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
     return await crypto.subtle.verify("HMAC", key, fromBase64Url(signature), encoder.encode(String(exp)));
   } catch { return false; }
+}
+
+
+function makeZip(files) {
+  const crcTable = new Uint32Array(256);
+  for (let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);crcTable[n]=c>>>0;}
+  const crc32 = bytes => {let c=0xffffffff;for(const b of bytes)c=crcTable[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0;};
+  const enc = new TextEncoder(), local=[], central=[]; let offset=0;
+  const u16=(v)=>new Uint8Array([v&255,(v>>>8)&255]);
+  const u32=(v)=>new Uint8Array([v&255,(v>>>8)&255,(v>>>16)&255,(v>>>24)&255]);
+  const join=parts=>{const out=new Uint8Array(parts.reduce((n,p)=>n+p.length,0));let at=0;for(const p of parts){out.set(p,at);at+=p.length;}return out;};
+  for(const file of files){
+    const name=enc.encode(file.name), data=file.data, crc=crc32(data);
+    const lh=join([u32(0x04034b50),u16(20),u16(0),u16(0),u16(0),u16(0),u32(crc),u32(data.length),u32(data.length),u16(name.length),u16(0),name]);
+    local.push(lh,data);
+    const ch=join([u32(0x02014b50),u16(20),u16(20),u16(0),u16(0),u16(0),u16(0),u32(crc),u32(data.length),u32(data.length),u16(name.length),u16(0),u16(0),u16(0),u16(0),u32(0),u32(offset),name]);
+    central.push(ch); offset+=lh.length+data.length;
+  }
+  const cd=join(central), body=join(local);
+  return join([body,cd,u32(0x06054b50),u16(0),u16(0),u16(files.length),u16(files.length),u32(cd.length),u32(body.length),u16(0)]);
+}
+
+async function captureSegments(target, width, height, scale, env) {
+  const session = await env.BROWSER.acquire({targets:true,keepAlive:180000});
+  const sessionId=session.sessionId; let socket, nextId=0; const pending=new Map();
+  const send=(method,params={})=>{const id=++nextId;return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(id);reject(new Error("CDP timeout: "+method));},20000);pending.set(id,{resolve,reject,timer});try{socket.send(JSON.stringify({id,method,params}));}catch(e){clearTimeout(timer);pending.delete(id);reject(e);}});};
+  try{
+    const page=(session.targets||[]).find(t=>t.type==="page");if(!page)throw new Error("Browser session did not return a page target.");
+    const connection=await env.BROWSER.connectSession(sessionId,{targetId:page.id});
+    const upgrade=await connection.webSocket.fetch("http://host",{headers:{Upgrade:"websocket"}});
+    if(!upgrade.webSocket)throw new Error("Browser did not return a CDP WebSocket.");
+    socket=upgrade.webSocket;socket.accept();
+    socket.addEventListener("message",event=>{let msg;try{msg=JSON.parse(String(event.data));}catch{return;}if(msg.id&&pending.has(msg.id)){const p=pending.get(msg.id);pending.delete(msg.id);clearTimeout(p.timer);if(msg.error)p.reject(new Error(msg.error.message||"Browser command failed."));else p.resolve(msg.result||{});}});
+    socket.addEventListener("close",()=>{for(const p of pending.values()){clearTimeout(p.timer);p.reject(new Error("Browser connection closed."));}pending.clear();});
+    await send("Page.enable");
+    await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:scale,mobile:width<=600,screenWidth:width,screenHeight:height});
+    await send("Page.navigate",{url:target.toString()});
+    await new Promise(r=>setTimeout(r,1600));
+    const metrics=await send("Page.getLayoutMetrics");
+    const pageHeight=Math.ceil(metrics.cssContentSize?.height||metrics.contentSize?.height||height);
+    const count=Math.min(50,Math.max(1,Math.ceil(pageHeight/height)));
+    const files=[];
+    for(let i=0;i<count;i++){
+      const y=Math.min(i*height,Math.max(0,pageHeight-height));
+      await send("Runtime.evaluate",{expression:"window.scrollTo(0,"+y+")"});
+      await new Promise(r=>setTimeout(r,220));
+      const shot=await send("Page.captureScreenshot",{format:"png",fromSurface:true,captureBeyondViewport:false});
+      if(!shot.data)throw new Error("A screenshot segment was empty.");
+      const raw=atob(shot.data), bytes=new Uint8Array(raw.length);
+      for(let j=0;j<raw.length;j++)bytes[j]=raw.charCodeAt(j);
+      files.push({name:"screenshot-"+String(i+1).padStart(2,"0")+".png",data:bytes});
+      if(i===count-1)break;
+    }
+    if(pageHeight>height*50)throw new Error("This page is too long to split into the 50-image limit. Increase the viewport height.");
+    return makeZip(files);
+  }finally{try{socket?.close();}catch{} await env.BROWSER.closeSession(sessionId).catch(()=>{});}
 }
 
 async function capture(target, width, height, scale, fullPage, env) {
@@ -384,6 +440,24 @@ export default {
       }
       try { return await recordWebsite(target, width, height, scale, duration, body.autoScroll === true, env); }
       catch (error) { return json({ error: "Screen recording failed.", detail: String(error?.message || error) }, 502); }
+    }
+
+
+    if (url.pathname === "/api/capture-split" && request.method === "POST") {
+      if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
+      let target;
+      try { target = validateTarget(body.url || ""); } catch (error) { return json({ error: error.message }, 400); }
+      const width = Number(body.width), height = Number(body.height), scale = Number(body.scale);
+      if (!Number.isInteger(width) || width < 320 || width > 2560 ||
+          !Number.isInteger(height) || height < 320 || height > 4000 ||
+          ![1, 2, 3].includes(scale)) return json({ error: "Viewport or scale settings are outside the allowed range." }, 400);
+      try {
+        const archive = await captureSegments(target, width, height, scale, env);
+        const filename = (target.hostname.replace(/[^a-z0-9.-]/gi, "-") || "website") + "-screenshots.zip";
+        return new Response(archive, {status:200,headers:{"Content-Type":"application/zip","Content-Length":String(archive.length),"Content-Disposition":`attachment; filename="${filename}"`,"Cache-Control":"no-store"}});
+      } catch (error) { return json({error:"Split screenshot capture failed.",detail:String(error?.message||error)},502); }
     }
 
     if (url.pathname === "/api/capture" && request.method === "POST") {
