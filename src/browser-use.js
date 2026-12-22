@@ -261,11 +261,21 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
         await connection.send("Input.synthesizeScrollGesture", {
           x: Math.max(1, Math.floor((Number(page.viewportWidth) || width) / 2)),
           y: Math.max(1, Math.floor((Number(page.viewportHeight) || height) * 0.65)),
-          yDistance: -distance,
+          yDistance: distance,
           speed,
           gestureSourceType: "touch",
           preventFling: true
         });
+        const after = await connection.send("Runtime.evaluate", {
+          expression: `(() => {
+            const root = document.scrollingElement || document.documentElement;
+            return { scrollTop: Math.max(0, root.scrollTop || window.scrollY || 0) };
+          })()`,
+          returnByValue: true
+        });
+        const afterPage = after.result?.value || after.result?.result?.value || {};
+        const moved = Number(afterPage.scrollTop) > Number(page.startScroll || 0) + 2;
+        if (!moved) throw new Error("Automatic scrolling did not move the page. The page may use an inner scroll container.");
         nativeScrollCompleted = true;
       }
     }
