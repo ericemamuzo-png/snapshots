@@ -1,24 +1,92 @@
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Authorization, Content-Type",
 };
 
-function json(data, status = 200) {
-  return new Response(JSON.stringify(data, null, 2), {
+function json(data, status = 200, extra = {}) {
+  return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders },
+    headers: { "Content-Type": "application/json; charset=utf-8", ...extra },
   });
 }
+
+const dashboard = String.raw`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f7f7f5"><title>Snapshots — Website Capture</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f7f5;color:#171717;font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{width:min(760px,100%);margin:0 auto;padding:32px 20px 60px}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:36px}
+.brand{font-size:20px;font-weight:700;letter-spacing:-.7px}.brand span{font-weight:400;color:#777}
+.panel{background:#fff;border:1px solid #e7e7e4;border-radius:18px;padding:24px;box-shadow:0 8px 32px #11108}
+h1{font-size:27px;letter-spacing:-1px;margin:0 0 6px}p.sub{margin:0 0 24px;color:#737373}
+label{display:block;font-weight:600;font-size:13px;margin:18px 0 7px}
+input,select{width:100%;height:46px;border:1px solid #d9d9d5;border-radius:10px;padding:0 12px;font:inherit;background:#fff;color:#171717}
+input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
+.presets{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.preset{height:42px;border:1px solid #ddd;border-radius:9px;background:white;font:inherit;cursor:pointer}
+.preset.active{border-color:#171717;background:#171717;color:white}
+.dimensions{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.options{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0}
+.options label{display:flex;align-items:center;gap:8px;margin:0;font-weight:500}
+.options input{width:17px;height:17px}
+.primary{width:100%;height:49px;border:0;border-radius:10px;background:#171717;color:white;font:600 15px inherit;cursor:pointer;margin-top:12px}
+.primary:disabled{opacity:.55;cursor:wait}
+.secondary{border:1px solid #ddd;background:#fff;color:#222;border-radius:9px;padding:9px 13px;font:inherit;cursor:pointer}
+.status{margin-top:14px;color:#666;font-size:13px;min-height:20px}
+.preview{display:none;margin-top:24px;border-top:1px solid #eee;padding-top:20px}
+.preview img{display:block;max-width:100%;max-height:620px;object-fit:contain;margin:14px auto;border:1px solid #eee;border-radius:8px;background:#f4f4f4}
+.preview-actions{display:flex;gap:10px;flex-wrap:wrap}
+.small{font-size:12px;color:#888;margin-top:22px}
+#login{max-width:420px;margin:12vh auto}#app[hidden],#login[hidden]{display:none}
+@media(max-width:520px){main{padding:22px 14px 40px}.panel{padding:19px}h1{font-size:24px}}
+</style></head>
+<body><main>
+<header><div class="brand">snapshots<span> / capture</span></div><button id="logout" class="secondary" hidden>Sign out</button></header>
+<section id="login" class="panel" hidden><h1>Private dashboard</h1><p class="sub">Sign in to use your screenshot service.</p>
+<form id="loginForm"><label for="password">Dashboard password</label><input id="password" type="password" autocomplete="current-password" required><button class="primary" id="loginBtn">Sign in</button></form><div class="status" id="loginStatus"></div></section>
+<section id="app" hidden><div class="panel">
+<h1>Capture a website</h1><p class="sub">Render a live website and save it as a PNG image.</p>
+<form id="captureForm">
+<label for="url">Website URL</label><input id="url" type="url" placeholder="https://example.com" required>
+<label>Viewport preset</label><div class="presets">
+<button type="button" class="preset active" data-preset="mobile">Mobile</button>
+<button type="button" class="preset" data-preset="tablet">Tablet</button>
+<button type="button" class="preset" data-preset="desktop">Desktop</button>
+</div>
+<div class="dimensions"><div><label for="width">Width (px)</label><input id="width" type="number" min="320" max="2560" value="390" required></div>
+<div><label for="height">Height (px)</label><input id="height" type="number" min="320" max="4000" value="844" required></div></div>
+<label for="scale">Image quality / scale</label><select id="scale"><option value="1">1× — smaller file</option><option value="2" selected>2× — recommended</option><option value="3">3× — highest resolution</option></select>
+<div class="options"><label><input id="fullPage" type="checkbox"> Capture full page</label></div>
+<button class="primary" id="captureBtn">Capture screenshot</button>
+</form><div class="status" id="status" role="status"></div>
+<div class="preview" id="preview"><strong>Screenshot ready</strong><div id="meta" class="small"></div><img id="shot" alt="Captured website screenshot"><div class="preview-actions"><a id="download" class="secondary" download="website-snapshot.png">Save PNG</a><button id="again" class="secondary">Capture another</button></div></div>
+</div><p class="small">Only capture websites you are authorized to access. Private and local network addresses are blocked.</p></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const login=$('login'),app=$('app'),logout=$('logout');
+async function check(){try{const r=await fetch('/api/session');const d=await r.json();login.hidden=!!d.authenticated;app.hidden=!d.authenticated;logout.hidden=!d.authenticated;}catch{login.hidden=false;app.hidden=true;}}
+$('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginBtn').disabled=true;$('loginStatus').textContent='Signing in…';try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('password').value})});const d=await r.json();if(!r.ok)throw Error(d.error||'Sign-in failed');$('password').value='';$('loginStatus').textContent='';await check();}catch(err){$('loginStatus').textContent=err.message;}finally{$('loginBtn').disabled=false;}});
+logout.addEventListener('click',async()=>{await fetch('/api/logout',{method:'POST'});$('preview').style.display='none';await check();});
+const presets={mobile:[390,844],tablet:[820,1180],desktop:[1440,1000]};
+document.querySelectorAll('[data-preset]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-preset]').forEach(x=>x.classList.toggle('active',x===b));const d=presets[b.dataset.preset];$('width').value=d[0];$('height').value=d[1];}));
+$('width').addEventListener('input',()=>document.querySelectorAll('[data-preset]').forEach(x=>x.classList.remove('active')));
+$('height').addEventListener('input',()=>document.querySelectorAll('[data-preset]').forEach(x=>x.classList.remove('active')));
+$('captureForm').addEventListener('submit',async e=>{e.preventDefault();const btn=$('captureBtn');btn.disabled=true;btn.textContent='Capturing…';$('status').textContent='Opening the website and rendering its page…';$('preview').style.display='none';try{const r=await fetch('/api/capture',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('url').value,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value),fullPage:$('fullPage').checked})});if(!r.ok){let m='Capture failed';try{m=(await r.json()).error||m;}catch{}throw Error(m);}const blob=await r.blob();if(!blob.type.includes('image/png'))throw Error('The server did not return a PNG image.');const objectUrl=URL.createObjectURL(blob);$('shot').src=objectUrl;$('download').href=objectUrl;$('download').download=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-')+'-snapshot.png';$('meta').textContent=$('width').value+' × '+$('height').value+' px viewport · '+(blob.size/1024).toFixed(1)+' KB PNG';$('preview').style.display='block';$('status').textContent='Capture completed.';}catch(err){$('status').textContent=err.message;if(err.message==='Unauthorized')await check();}finally{btn.disabled=false;btn.textContent='Capture screenshot';}});
+$('again').addEventListener('click',()=>$('url').focus());
+check();
+</script></body></html>`;
 
 function isPrivateIPv4(host) {
   const parts = host.split(".").map(Number);
   if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
   const [a, b] = parts;
-  return a === 10 || a === 127 || a === 0 ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
+  return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
     (a === 100 && b >= 64 && b <= 127);
 }
 
@@ -30,68 +98,110 @@ function validateTarget(raw) {
   const host = target.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
       host === "::1" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:") ||
-      isPrivateIPv4(host)) {
-    throw new Error("Private and local network addresses are not allowed.");
-  }
+      isPrivateIPv4(host)) throw new Error("Private and local network addresses are not allowed.");
   return target;
+}
+
+const encoder = new TextEncoder();
+function toBase64Url(bytes) {
+  let binary = "";
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+function fromBase64Url(value) {
+  const base = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(base + "=".repeat((4 - base.length % 4) % 4));
+  return Uint8Array.from(binary, c => c.charCodeAt(0));
+}
+async function signSession(exp, secret) {
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(String(exp)));
+  return toBase64Url(new Uint8Array(signature));
+}
+async function hasSession(request, secret) {
+  if (!secret) return false;
+  const cookies = request.headers.get("Cookie") || "";
+  const raw = cookies.split(";").map(v => v.trim()).find(v => v.startsWith("snap_session="))?.slice("snap_session=".length);
+  if (!raw) return false;
+  const [expText, signature] = raw.split(".");
+  const exp = Number(expText);
+  if (!Number.isFinite(exp) || exp < Date.now() || !signature) return false;
+  try {
+    const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    return await crypto.subtle.verify("HMAC", key, fromBase64Url(signature), encoder.encode(String(exp)));
+  } catch { return false; }
+}
+
+async function capture(target, width, height, scale, fullPage, env) {
+  const screenshot = await env.BROWSER.quickAction("screenshot", {
+    url: target.toString(),
+    viewport: { width, height, deviceScaleFactor: scale, isMobile: width <= 600, hasTouch: width <= 600 },
+    screenshotOptions: { type: "png", fullPage },
+    gotoOptions: { waitUntil: "domcontentloaded", timeout: 45000 },
+    waitForTimeout: 1400,
+    actionTimeout: 60000,
+  });
+  const bytes = await screenshot.arrayBuffer();
+  const filename = (target.hostname.replace(/[^a-z0-9.-]/gi, "-") || "website") + "-snapshot.png";
+  return new Response(bytes, { status: screenshot.status || 200, headers: {
+    "Content-Type": "image/png", "Content-Disposition": `attachment; filename="${filename}"`,
+    "Cache-Control": "no-store",
+  }});
 }
 
 export default {
   async fetch(request, env) {
-    if (request.method === "OPTIONS") {
-      return new Response(null, { headers: corsHeaders });
-    }
-
     const url = new URL(request.url);
-    if (url.pathname === "/" || url.pathname === "/health") {
-      return json({ service: "Snapshots", status: "ready", endpoint: "/capture?url=https://example.com" });
+    if (request.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+
+    if (url.pathname === "/" || url.pathname === "/dashboard") {
+      return new Response(dashboard, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
     }
-    if (url.pathname !== "/capture") return json({ error: "Not found" }, 404);
-    if (request.method !== "GET") return json({ error: "Use GET for screenshot capture." }, 405);
+    if (url.pathname === "/health") return json({ service: "Snapshots", status: "ready" });
 
-    const supplied = request.headers.get("Authorization") || "";
-    if (!env.CAPTURE_TOKEN || supplied !== `Bearer ${env.CAPTURE_TOKEN}`) {
-      return json({ error: "Unauthorized" }, 401);
+    if (url.pathname === "/api/session" && request.method === "GET") {
+      return json({ authenticated: await hasSession(request, env.DASHBOARD_PASSWORD) });
+    }
+    if (url.pathname === "/api/login" && request.method === "POST") {
+      if (!env.DASHBOARD_PASSWORD) return json({ error: "Dashboard password is not configured." }, 503);
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
+      if (typeof body.password !== "string" || body.password.length < 1 || body.password !== env.DASHBOARD_PASSWORD) {
+        return json({ error: "Incorrect password." }, 401);
+      }
+      const exp = Date.now() + 8 * 60 * 60 * 1000;
+      const signature = await signSession(exp, env.DASHBOARD_PASSWORD);
+      return json({ authenticated: true }, 200, { "Set-Cookie": `snap_session=${exp}.${signature}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800` });
+    }
+    if (url.pathname === "/api/logout" && request.method === "POST") {
+      return json({ authenticated: false }, 200, { "Set-Cookie": "snap_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" });
+    }
+    if (url.pathname === "/api/capture" && request.method === "POST") {
+      if (!await hasSession(request, env.DASHBOARD_PASSWORD)) return json({ error: "Unauthorized" }, 401);
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
+      let target;
+      try { target = validateTarget(body.url || ""); } catch (error) { return json({ error: error.message }, 400); }
+      const width = Number(body.width), height = Number(body.height), scale = Number(body.scale);
+      if (!Number.isInteger(width) || width < 320 || width > 2560 ||
+          !Number.isInteger(height) || height < 320 || height > 4000 ||
+          ![1, 2, 3].includes(scale)) return json({ error: "Viewport or scale settings are outside the allowed range." }, 400);
+      try { return await capture(target, width, height, scale, body.fullPage === true, env); }
+      catch (error) { return json({ error: "Screenshot capture failed.", detail: String(error?.message || error) }, 502); }
     }
 
-    let target;
-    try {
-      target = validateTarget(url.searchParams.get("url") || "");
-    } catch (error) {
-      return json({ error: error.message }, 400);
+    if (url.pathname === "/capture") {
+      if (request.method !== "GET") return json({ error: "Use GET for screenshot capture." }, 405);
+      const supplied = request.headers.get("Authorization") || "";
+      if (!env.CAPTURE_TOKEN || supplied !== `Bearer ${env.CAPTURE_TOKEN}`) return json({ error: "Unauthorized" }, 401);
+      let target;
+      try { target = validateTarget(url.searchParams.get("url") || ""); } catch (error) { return json({ error: error.message }, 400); }
+      const width = Math.min(2560, Math.max(320, Number(url.searchParams.get("width")) || 390));
+      const height = Math.min(4000, Math.max(320, Number(url.searchParams.get("height")) || 844));
+      const scale = Math.min(3, Math.max(1, Number(url.searchParams.get("scale")) || 2));
+      try { return await capture(target, Math.round(width), Math.round(height), scale, url.searchParams.get("fullPage") === "true", env); }
+      catch (error) { return json({ error: "Screenshot capture failed.", detail: String(error?.message || error) }, 502); }
     }
-
-    const width = Math.min(2560, Math.max(320, Number(url.searchParams.get("width")) || 390));
-    const height = Math.min(4000, Math.max(320, Number(url.searchParams.get("height")) || 844));
-    const scale = Math.min(3, Math.max(1, Number(url.searchParams.get("scale")) || 2));
-    const fullPage = url.searchParams.get("fullPage") === "true";
-
-    try {
-      const screenshot = await env.BROWSER.quickAction("screenshot", {
-        url: target.toString(),
-        viewport: {
-          width: Math.round(width),
-          height: Math.round(height),
-          deviceScaleFactor: scale,
-          isMobile: width <= 600,
-          hasTouch: width <= 600,
-        },
-        screenshotOptions: { type: "png", fullPage },
-        gotoOptions: { waitUntil: "domcontentloaded", timeout: 45000 },
-        waitForTimeout: 1400,
-        actionTimeout: 60000,
-      });
-
-      const bytes = await screenshot.arrayBuffer();
-      const filename = (target.hostname.replace(/[^a-z0-9.-]/gi, "-") || "website") + "-snapshot.png";
-      const headers = new Headers(screenshot.headers);
-      headers.set("Content-Type", "image/png");
-      headers.set("Content-Disposition", `attachment; filename="${filename}"`);
-      headers.set("Cache-Control", "no-store");
-      for (const [key, value] of Object.entries(corsHeaders)) headers.set(key, value);
-      return new Response(bytes, { status: screenshot.status || 200, headers });
-    } catch (error) {
-      return json({ error: "Screenshot capture failed.", detail: String(error?.message || error) }, 502);
-    }
+    return json({ error: "Not found" }, 404);
   },
 };
