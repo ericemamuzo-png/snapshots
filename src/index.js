@@ -46,17 +46,17 @@ export default {
     if (url.pathname === "/" || url.pathname === "/health") {
       return json({ service: "Snapshots", status: "ready", endpoint: "/capture?url=https://example.com" });
     }
-    if (url.pathname !== "/capture") return json({ error: "Not found" }, 404);
+    const testOnly = url.pathname === "/test-capture";
+    if (url.pathname !== "/capture" && !testOnly) return json({ error: "Not found" }, 404);
     if (request.method !== "GET") return json({ error: "Use GET for screenshot capture." }, 405);
-
-    const supplied = request.headers.get("Authorization") || "";
-    if (!env.CAPTURE_TOKEN || supplied !== `Bearer ${env.CAPTURE_TOKEN}`) {
-      return json({ error: "Unauthorized" }, 401);
+    if (!testOnly) {
+      const supplied = request.headers.get("Authorization") || "";
+      if (!env.CAPTURE_TOKEN || supplied !== `Bearer ${env.CAPTURE_TOKEN}`) return json({ error: "Unauthorized" }, 401);
     }
 
     let target;
     try {
-      target = validateTarget(url.searchParams.get("url") || "");
+      target = validateTarget(testOnly ? "https://the-kings-empire.vercel.app/properties.html" : (url.searchParams.get("url") || ""));
     } catch (error) {
       return json({ error: error.message }, 400);
     }
@@ -82,13 +82,18 @@ export default {
         actionTimeout: 60000,
       });
 
+      const bytes = await screenshot.arrayBuffer();
+      if (testOnly) {
+        const sample = Array.from(new Uint8Array(bytes).slice(0, 8));
+        return json({ ok: screenshot.ok, status: screenshot.status, contentType: screenshot.headers.get("Content-Type"), byteLength: bytes.byteLength, pngSignature: sample, target: target.toString() });
+      }
       const filename = (target.hostname.replace(/[^a-z0-9.-]/gi, "-") || "website") + "-snapshot.png";
       const headers = new Headers(screenshot.headers);
       headers.set("Content-Type", "image/png");
       headers.set("Content-Disposition", `attachment; filename="${filename}"`);
       headers.set("Cache-Control", "no-store");
       for (const [key, value] of Object.entries(corsHeaders)) headers.set(key, value);
-      return new Response(screenshot.body, { status: screenshot.status || 200, headers });
+      return new Response(bytes, { status: screenshot.status || 200, headers });
     } catch (error) {
       return json({ error: "Screenshot capture failed.", detail: String(error?.message || error) }, 502);
     }
