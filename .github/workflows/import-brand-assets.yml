@@ -50,6 +50,12 @@ jobs:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             image.save(path, "WEBP", quality=88, method=6)
             print(f"{path}: {image.width}x{image.height}, {os.path.getsize(path)} bytes")
+            if path.endswith("snapshots-icon.webp"):
+              from PIL import ImageOps
+              for size in (192, 512):
+                icon = ImageOps.fit(image, (size, size), method=Image.Resampling.LANCZOS)
+                icon.save(f"public/brand/snapshots-icon-{size}.png", "PNG", optimize=True)
+                print(f"public/brand/snapshots-icon-{size}.png: {os.path.getsize(f'public/brand/snapshots-icon-{size}.png')} bytes")
           PY
       - name: Commit optimized assets
         run: |
