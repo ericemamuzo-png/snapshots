@@ -2,6 +2,9 @@ name: Import Snapshots brand assets
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/import-brand-assets.yml'
 
 permissions:
   contents: write
