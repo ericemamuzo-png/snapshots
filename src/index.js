@@ -161,30 +161,6 @@ export default {
     }
     if (url.pathname === "/health") return json({ service: "Snapshots", status: "ready" });
 
-    // TEMPORARY: fixed-target screencast-frame capability probe.
-    if (url.pathname === "/__frame_probe_8b42d1" && request.method === "GET") {
-      if (url.searchParams.get("key") !== "frame-probe-2026-12-22-5a6f") return json({ error: "Not found" }, 404);
-      try {
-        const result = await env.BROWSER.script(`async ({ send, on, off }) => {
-          const frames = [];
-          const handler = async event => {
-            if (frames.length < 8) frames.push({ dataLength: event.data?.length || 0, metadata: event.metadata || {}, sessionId: event.sessionId });
-            await send("Page.screencastFrameAck", { sessionId: event.sessionId }).catch(() => {});
-          };
-          const unsubscribe = on("Page.screencastFrame", handler);
-          await send("Page.startScreencast", { format: "jpeg", quality: 55, maxWidth: 640, maxHeight: 360, everyNthFrame: 2 });
-          await send("Page.navigate", { url: "https://the-kings-empire.vercel.app/properties.html" });
-          await new Promise(resolve => setTimeout(resolve, 6000));
-          await send("Page.stopScreencast");
-          unsubscribe?.();
-          return { frameCount: frames.length, frames, firstFrameBase64Chars: frames[0]?.dataLength || 0 };
-        }`, { timeout: 25000, keepAlive: 60000 });
-        return json({ status: result.status, body: await result.json() });
-      } catch (error) {
-        return json({ error: "Screencast frame probe failed", detail: String(error?.message || error) }, 502);
-      }
-    }
-
     if (url.pathname === "/api/session" && request.method === "GET") {
       return json({ authenticated: await hasSession(request, dashboardPassword) });
     }
