@@ -161,6 +161,62 @@ export default {
     }
     if (url.pathname === "/health") return json({ service: "Snapshots", status: "ready" });
 
+    // TEMPORARY: fixed-target screencast test using the documented Browser Run CDP WebSocket.
+    if (url.pathname === "/__cdp_frame_probe_c31a" && request.method === "GET") {
+      if (url.searchParams.get("key") !== "cdp-frame-probe-2026-12-22-1e8c") return json({ error: "Not found" }, 404);
+      let sessionId;
+      let socket;
+      let nextId = 0;
+      const pending = new Map();
+      const frames = [];
+      try {
+        const session = await env.BROWSER.acquire({ targets: true, keepAlive: 60000 });
+        sessionId = session.sessionId;
+        const pageTarget = (session.targets || []).find(t => t.type === "page");
+        if (!pageTarget) throw new Error("No page target returned by Browser Run");
+        const connection = await env.BROWSER.connectSession(sessionId, { targetId: pageTarget.id });
+        const response = await connection.webSocket.fetch("http://host", { headers: { Upgrade: "websocket" } });
+        if (!response.webSocket) throw new Error("Browser Run did not return a CDP WebSocket");
+        socket = response.webSocket;
+        socket.accept();
+        socket.addEventListener("message", event => {
+          const msg = JSON.parse(String(event.data));
+          if (msg.method === "Page.screencastFrame") {
+            const p = msg.params || {};
+            if (frames.length < 10) frames.push({ dataLength: p.data?.length || 0, metadata: p.metadata || {} });
+            send("Page.screencastFrameAck", { sessionId: p.sessionId }).catch(() => {});
+          }
+          if (msg.id && pending.has(msg.id)) {
+            const item = pending.get(msg.id); pending.delete(msg.id); clearTimeout(item.timer);
+            if (msg.error) item.reject(new Error(msg.error.message)); else item.resolve(msg.result || {});
+          }
+        });
+        socket.addEventListener("close", () => {
+          for (const item of pending.values()) { clearTimeout(item.timer); item.reject(new Error("CDP socket closed")); }
+          pending.clear();
+        });
+        function send(method, params = {}) {
+          const id = ++nextId;
+          return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => { pending.delete(id); reject(new Error("CDP timeout: " + method)); }, 15000);
+            pending.set(id, { resolve, reject, timer });
+            socket.send(JSON.stringify({ id, method, params }));
+          });
+        }
+        await send("Page.enable");
+        await send("Page.startScreencast", { format: "jpeg", quality: 55, maxWidth: 640, maxHeight: 360, everyNthFrame: 2 });
+        await send("Page.navigate", { url: "https://the-kings-empire.vercel.app/properties.html" });
+        await new Promise(resolve => setTimeout(resolve, 6000));
+        await send("Page.stopScreencast");
+        return json({ sessionAcquired: true, targetId: pageTarget.id, framesReceived: frames.length, frames });
+      } catch (error) {
+        return json({ error: "Direct CDP screencast probe failed", detail: String(error?.message || error), framesReceived: frames.length, frames });
+      } finally {
+        try { socket?.close(); } catch {}
+        if (sessionId) await env.BROWSER.closeSession(sessionId).catch(() => {});
+      }
+    }
+
     if (url.pathname === "/api/session" && request.method === "GET") {
       return json({ authenticated: await hasSession(request, dashboardPassword) });
     }
