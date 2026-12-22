@@ -68,7 +68,7 @@ export async function createBrowserUseSession(env, width, height, scale, initial
 
 export async function connectBrowserUseSession(env, sessionId, targetId, onEvent = null) {
   const session = await api(env, "/browsers/" + encodeURIComponent(sessionId));
-  if (session.status !== "active" || !session.cdpUrl) throw new Error("This browser session has ended. Open the website again.");
+  if (!["active","running"].includes(String(session.status || "").toLowerCase()) || !session.cdpUrl) throw new Error("Browser session is not available (provider status: " + String(session.status || "unknown") + "). Open the website again.");
   const page = await targetList(session.cdpUrl);
   if (targetId && page.id !== targetId) {
     const targets = await (async () => {
