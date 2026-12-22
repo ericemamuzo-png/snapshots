@@ -152,6 +152,8 @@ async function capture(target, width, height, scale, fullPage, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    // Support the existing secret binding, which was created with a trailing period.
+    const dashboardPassword = dashboardPassword || env["DASHBOARD_PASSWORD."];
     if (request.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
     if (url.pathname === "/" || url.pathname === "/dashboard") {
@@ -160,24 +162,24 @@ export default {
     if (url.pathname === "/health") return json({ service: "Snapshots", status: "ready" });
 
     if (url.pathname === "/api/session" && request.method === "GET") {
-      return json({ authenticated: await hasSession(request, env.DASHBOARD_PASSWORD) });
+      return json({ authenticated: await hasSession(request, dashboardPassword) });
     }
     if (url.pathname === "/api/login" && request.method === "POST") {
-      if (!env.DASHBOARD_PASSWORD) return json({ error: "Dashboard password is not configured." }, 503);
+      if (!dashboardPassword) return json({ error: "Dashboard password is not configured." }, 503);
       let body;
       try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
-      if (typeof body.password !== "string" || body.password.length < 1 || body.password !== env.DASHBOARD_PASSWORD) {
+      if (typeof body.password !== "string" || body.password.length < 1 || body.password !== dashboardPassword) {
         return json({ error: "Incorrect password." }, 401);
       }
       const exp = Date.now() + 8 * 60 * 60 * 1000;
-      const signature = await signSession(exp, env.DASHBOARD_PASSWORD);
+      const signature = await signSession(exp, dashboardPassword);
       return json({ authenticated: true }, 200, { "Set-Cookie": `snap_session=${exp}.${signature}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800` });
     }
     if (url.pathname === "/api/logout" && request.method === "POST") {
       return json({ authenticated: false }, 200, { "Set-Cookie": "snap_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" });
     }
     if (url.pathname === "/api/capture" && request.method === "POST") {
-      if (!await hasSession(request, env.DASHBOARD_PASSWORD)) return json({ error: "Unauthorized" }, 401);
+      if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
       let body;
       try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
       let target;
