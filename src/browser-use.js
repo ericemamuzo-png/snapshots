@@ -238,6 +238,7 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
       everyNthFrame: 1,
     });
     const durationMs = duration * 1000;
+    let nativeScrollCompleted = false;
     if (autoScroll) {
       const metrics = await connection.send("Runtime.evaluate", {
         expression: `(() => {
@@ -265,9 +266,10 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
           gestureSourceType: "touch",
           preventFling: true
         });
+        nativeScrollCompleted = true;
       }
     }
-    await new Promise(resolve => setTimeout(resolve, durationMs));
+    if (!nativeScrollCompleted) await new Promise(resolve => setTimeout(resolve, durationMs));
     await connection.send("Page.stopScreencast").catch(() => {});
   } finally {
     try { connection?.socket.close(); } catch {}
