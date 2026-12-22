@@ -1,0 +1,23 @@
+name: Browser Use restart checks
+
+on:
+  push:
+    branches:
+      - browser-use-restart
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Worker and Browser Use modules
+        run: |
+          node --check src/index.js
+          node --check src/browser-use.js
+          node --check src/browser-use-capture.js
