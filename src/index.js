@@ -229,17 +229,53 @@ async function runRecording(){
  const autoScroll=$('autoScroll').checked,btn=$('recordBtn');
  if(!$('url').value){$('recordStatus').textContent='Enter a website URL first.';$('url').focus();return;}
  btn.disabled=true;btn.textContent='Recording…';$('recordStatus').textContent=activeBrowserSession?(autoScroll?'Recording from your current browser position to the bottom…':'Recording only the current visible screen…'):'Opening the website and recording…';$('videoPreview').style.display='none';
+ let ws,stream,recorder;
  try{
-  const r=await fetch('/api/record',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('url').value,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value),duration:Number($('recordDuration').value),autoScroll,...(activeBrowserSession||{})})});
-  if(!r.ok){let m='Screen recording failed';try{const d=await r.json();m=d.detail?(d.error||m)+': '+String(d.detail).slice(0,500):(d.error||m);}catch{}throw Error(m);}
-  const blob=await r.blob();if(!blob.type.includes('video/mp4'))throw Error('The server did not return an MP4 video.');
+  const width=Number($('width').value),height=Number($('height').value),scale=Number($('scale').value),duration=Number($('recordDuration').value);
+  const endpoint=new URL('/api/record-stream',location.href);endpoint.protocol=location.protocol==='https:'?'wss:':'ws:';
+  for(const [key,value] of Object.entries({width,height,scale,duration,autoScroll:autoScroll?'1':'0',url:$('url').value,...(activeBrowserSession||{})}))if(value!==undefined)endpoint.searchParams.set(key,String(value));
+  const canvas=document.createElement('canvas');const effectiveScale=Math.min(scale,4096/width,4096/height);canvas.width=Math.max(320,Math.floor(width*effectiveScale));canvas.height=Math.max(320,Math.floor(height*effectiveScale));
+  const context=canvas.getContext('2d',{alpha:false});context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
+  const blob=await new Promise((resolve,reject)=>{
+   let settled=false,receivedFrames=0;
+   const finishError=error=>{if(settled)return;settled=true;try{ws?.close();}catch{};stream?.getTracks().forEach(track=>track.stop());reject(error instanceof Error?error:new Error(String(error)));};
+   ws=new WebSocket(endpoint);
+   ws.onmessage=event=>{
+    let message;try{message=JSON.parse(event.data);}catch{return;}
+    if(message.type==='ready'){
+     try{
+      if(!canvas.captureStream||!window.MediaRecorder)throw new Error('This browser cannot encode the streamed recording.');
+      stream=canvas.captureStream(24);
+      const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(type=>MediaRecorder.isTypeSupported(type));
+      if(!mime)throw new Error('This browser does not support WebM video encoding.');
+      const chunks=[];recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:2500000});
+      recorder.addEventListener('dataavailable',e=>{if(e.data&&e.data.size)chunks.push(e.data);});
+      recorder.addEventListener('error',e=>finishError(e.error||new Error('Video encoding failed.')));
+      recorder.addEventListener('stop',()=>{
+       if(settled)return;settled=true;stream?.getTracks().forEach(track=>track.stop());
+       const result=new Blob(chunks,{type:recorder.mimeType||'video/webm'});
+       if(!result.size)reject(new Error('The browser returned an empty recording.'));else resolve(result);
+      },{once:true});
+      recorder.start(500);
+     }catch(error){finishError(error);}
+    }else if(message.type==='frame'&&message.data){
+     const image=new Image();image.onload=()=>{context.drawImage(image,0,0,canvas.width,canvas.height);receivedFrames++;};image.src='data:image/jpeg;base64,'+message.data;
+    }else if(message.type==='error'){finishError(new Error(message.message||'Screen recording failed.'));}
+    else if(message.type==='done'){
+     if(!receivedFrames){finishError(new Error('The browser did not send any recording frames.'));return;}
+     if(recorder&&recorder.state!=='inactive')recorder.stop();else finishError(new Error('Recording did not start.'));
+    }
+   };
+   ws.onerror=()=>finishError(new Error('The recording connection failed.'));
+   ws.onclose=()=>{if(!settled&&(!recorder||recorder.state==='inactive'))finishError(new Error('The recording connection closed unexpectedly.'));};
+  });
   if(lastVideoUrl)URL.revokeObjectURL(lastVideoUrl);
   lastVideoUrl=URL.createObjectURL(blob);$('recordedVideo').src=lastVideoUrl;$('videoDownload').href=lastVideoUrl;
-  const host=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-');$('videoDownload').download=host+(autoScroll?'-from-position-to-end':'-current-screen')+'.mp4';
-  $('videoMeta').textContent=$('recordDuration').value+' seconds · '+(blob.size/1024).toFixed(1)+' KB · MP4 video (silent)';
-  $('videoPreview').style.display='block';$('recordStatus').textContent='Recording completed.';$('convertStatus').textContent=supportedH264Mp4Type()&&typeof $('recordedVideo').captureStream==='function'?'H.264 export is available on this browser.':'H.264 export is not available in this browser; original AV1 recording is unchanged.';$('convertBtn').disabled=!supportedH264Mp4Type()||typeof $('recordedVideo').captureStream!=='function';$('convertBtn').textContent='Prepare Android-compatible MP4';
+  const host=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-');$('videoDownload').download=host+(autoScroll?'-from-position-to-end':'-current-screen')+'.webm';
+  $('videoMeta').textContent=duration+' seconds · '+(blob.size/1024).toFixed(1)+' KB · WebM video (silent)';
+  $('videoPreview').style.display='block';$('recordStatus').textContent='Recording completed.';$('convertStatus').textContent=supportedH264Mp4Type()&&typeof $('recordedVideo').captureStream==='function'?'H.264 export is available on this browser.':'H.264 export is not available in this browser; the WebM recording is unchanged.';$('convertBtn').disabled=!supportedH264Mp4Type()||typeof $('recordedVideo').captureStream!=='function';$('convertBtn').textContent='Prepare Android-compatible MP4';
  }catch(err){$('recordStatus').textContent=err.message;if(err.message==='Unauthorized')await check();}
- finally{btn.disabled=false;btn.textContent='Record screen';}
+ finally{try{ws?.close();}catch{};btn.disabled=false;btn.textContent='Record screen';}
 }
 $('recordBtn').addEventListener('click',runRecording);
 $('again').addEventListener('click',()=>$('url').focus());
