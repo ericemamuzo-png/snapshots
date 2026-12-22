@@ -161,40 +161,6 @@ export default {
     }
     if (url.pathname === "/health") return json({ service: "Snapshots", status: "ready" });
 
-    // TEMPORARY: fixed-target MP4 compatibility probe; remove after testing.
-    if (url.pathname === "/__mp4_probe_7f31c9a2" && request.method === "GET") {
-      if (url.searchParams.get("key") !== "snapshots-mp4-probe-2026-12-22-9d4e") return json({ error: "Not found" }, 404);
-      let sessionId;
-      try {
-        const first = await env.BROWSER.script(`async ({ send }) => {
-          const started = await send("Page.startScreenRecording", { audio: false, maxWidth: 1280, maxHeight: 720, frameRate: 12 });
-          return { started, startedAt: Date.now() };
-        }`, { timeout: 20000, keepAlive: 60000 });
-        sessionId = first.headers.get("cf-browser-session-id");
-        const firstBody = await first.json();
-        if (!first.ok || !sessionId) return json({ phase: "start", httpStatus: first.status, body: firstBody });
-        const second = await env.BROWSER.script(`async ({ send }) => {
-          await send("Page.navigate", { url: "https://the-kings-empire.vercel.app/properties.html" });
-          await new Promise(resolve => setTimeout(resolve, 4000));
-          const stopped = await send("Page.stopScreenRecording");
-          const handle = stopped.stream;
-          if (!handle) return { supported: false, reason: "No recording stream returned" };
-          try {
-            const chunk = await send("IO.read", { handle, size: 128 });
-            const sample = chunk.base64Encoded ? atob(chunk.data).split("").map(c => c.charCodeAt(0)) : chunk.data.split("").map(c => c.charCodeAt(0));
-            const ascii = sample.slice(0, 32).map(n => n >= 32 && n <= 126 ? String.fromCharCode(n) : ".").join("");
-            return { supported: true, firstBytesAscii: ascii, sampleByteCount: sample.length, eof: !!chunk.eof };
-          } finally { await send("IO.close", { handle }).catch(() => {}); }
-        }`, { sessionId, timeout: 25000 });
-        const secondBody = await second.json();
-        return json({ phase: "stop-and-read", start: firstBody, httpStatus: second.status, result: secondBody });
-      } catch (error) {
-        return json({ error: "MP4 probe failed", detail: String(error?.message || error) }, 502);
-      } finally {
-        if (sessionId) await env.BROWSER.closeSession(sessionId).catch(() => {});
-      }
-    }
-
     if (url.pathname === "/api/session" && request.method === "GET") {
       return json({ authenticated: await hasSession(request, dashboardPassword) });
     }
