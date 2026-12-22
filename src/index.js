@@ -138,7 +138,7 @@ $('closeBrowseBtn').addEventListener('click',async()=>{
  try{const r=await fetch('/api/browse-close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(activeBrowserSession)});const d=await r.json();if(!r.ok)throw Error(d.error||'Could not close session.');activeBrowserSession=null;$('browseStatus').textContent='Browser session closed.';}
  catch(err){$('browseStatus').textContent=err.message;btn.disabled=false;}
 });
-$('captureForm').addEventListener('submit',async e=>{e.preventDefault();const btn=$('captureBtn');btn.disabled=true;btn.textContent='Capturing…';$('status').textContent='Opening the website and rendering its page…';$('preview').style.display='none';try{const split=$('splitPage').checked;const useInteractive=!!activeBrowserSession&&!split;const r=await fetch(useInteractive?'/api/capture-current':(split?'/api/capture-split':'/api/capture'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('url').value,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value),fullPage:$('fullPage').checked,...(useInteractive?activeBrowserSession:{})})});if(!r.ok){let m='Capture failed';try{m=(await r.json()).error||m;}catch{}throw Error(m);}const blob=await r.blob();const objectUrl=URL.createObjectURL(blob);if(split){if(!blob.type.includes('zip'))throw Error('The server did not return a ZIP archive.');const a=document.createElement('a');a.href=objectUrl;a.download=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-')+'-screenshots.zip';a.click();$('status').textContent='Separate screenshots downloaded as a ZIP archive.';}else{if(!blob.type.includes('image/png'))throw Error('The server did not return a PNG image.');$('shot').src=objectUrl;$('download').href=objectUrl;$('download').download=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-')+'-snapshot.png';$('meta').textContent=$('width').value+' × '+$('height').value+' px viewport · '+(blob.size/1024).toFixed(1)+' KB PNG';$('preview').style.display='block';$('status').textContent='Capture completed.';}}catch(err){$('status').textContent=err.message;if(err.message==='Unauthorized')await check();}finally{btn.disabled=false;btn.textContent='Capture screenshot';}});
+$('captureForm').addEventListener('submit',async e=>{e.preventDefault();const btn=$('captureBtn');btn.disabled=true;btn.textContent='Capturing…';$('status').textContent='Opening the website and rendering its page…';$('preview').style.display='none';try{const split=$('splitPage').checked;const useInteractive=!!activeBrowserSession;const endpoint=useInteractive?(split?'/api/capture-current-split':'/api/capture-current'):(split?'/api/capture-split':'/api/capture');const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('url').value,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value),fullPage:$('fullPage').checked,...(useInteractive?activeBrowserSession:{})})});if(!r.ok){let m='Capture failed';try{m=(await r.json()).error||m;}catch{}throw Error(m);}const blob=await r.blob();const objectUrl=URL.createObjectURL(blob);if(split){if(!blob.type.includes('zip'))throw Error('The server did not return a ZIP archive.');const a=document.createElement('a');a.href=objectUrl;a.download=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-')+'-screenshots.zip';a.click();$('status').textContent='Separate screenshots downloaded as a ZIP archive.';}else{if(!blob.type.includes('image/png'))throw Error('The server did not return a PNG image.');$('shot').src=objectUrl;$('download').href=objectUrl;$('download').download=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-')+'-snapshot.png';$('meta').textContent=$('width').value+' × '+$('height').value+' px viewport · '+(blob.size/1024).toFixed(1)+' KB PNG';$('preview').style.display='block';$('status').textContent='Capture completed.';}}catch(err){$('status').textContent=err.message;if(err.message==='Unauthorized')await check();}finally{btn.disabled=false;btn.textContent='Capture screenshot';}});
 let lastVideoUrl=null;
 let convertedVideoUrl=null;
 function supportedH264Mp4Type(){
@@ -285,9 +285,9 @@ function makeZip(files) {
   return join([body,cd,u32(0x06054b50),u16(0),u16(0),u16(files.length),u16(files.length),u32(cd.length),u32(body.length),u16(0)]);
 }
 
-async function captureSegments(target, width, height, scale, env) {
-  const session = await env.BROWSER.acquire({targets:true,keepAlive:180000});
-  const sessionId=session.sessionId; let socket, nextId=0; const pending=new Map();
+async function captureSegments(target, width, height, scale, env, existingSession = null) {
+  const session = existingSession ? {sessionId:existingSession.sessionId,targets:[{id:existingSession.targetId,type:"page"}]} : await env.BROWSER.acquire({targets:true,keepAlive:180000});
+  const sessionId=session.sessionId; const closeWhenDone=!existingSession; let socket, nextId=0; const pending=new Map();
   const send=(method,params={})=>{const id=++nextId;return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(id);reject(new Error("CDP timeout: "+method));},20000);pending.set(id,{resolve,reject,timer});try{socket.send(JSON.stringify({id,method,params}));}catch(e){clearTimeout(timer);pending.delete(id);reject(e);}});};
   try{
     const page=(session.targets||[]).find(t=>t.type==="page");if(!page)throw new Error("Browser session did not return a page target.");
@@ -299,8 +299,7 @@ async function captureSegments(target, width, height, scale, env) {
     socket.addEventListener("close",()=>{for(const p of pending.values()){clearTimeout(p.timer);p.reject(new Error("Browser connection closed."));}pending.clear();});
     await send("Page.enable");
     await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:scale,mobile:width<=600,screenWidth:width,screenHeight:height});
-    await send("Page.navigate",{url:target.toString()});
-    await new Promise(r=>setTimeout(r,1600));
+    if(!existingSession){await send("Page.navigate",{url:target.toString()});await new Promise(r=>setTimeout(r,1600));}
     await send("Runtime.evaluate",{expression:"for(const el of [document.documentElement,document.body]){if(el){el.style.setProperty(\"scroll-behavior\",\"auto\",\"important\");el.style.setProperty(\"scroll-snap-type\",\"none\",\"important\");el.style.setProperty(\"overflow-anchor\",\"none\",\"important\");}}"});
     const metrics=await send("Page.getLayoutMetrics");
     const pageHeight=Math.ceil(metrics.cssContentSize?.height||metrics.contentSize?.height||height);
@@ -318,7 +317,7 @@ async function captureSegments(target, width, height, scale, env) {
       files.push({name:"screenshot-"+String(i+1).padStart(2,"0")+".png",data:bytes});
     }
     return makeZip(files);
-  }finally{try{socket?.close();}catch{} await env.BROWSER.closeSession(sessionId).catch(()=>{});}
+  }finally{try{socket?.close();}catch{} if(closeWhenDone)await env.BROWSER.closeSession(sessionId).catch(()=>{});}
 }
 
 async function capture(target, width, height, scale, fullPage, env) {
@@ -520,6 +519,20 @@ export default {
       try { await env.BROWSER.closeSession(body.sessionId); return json({closed:true}); }
       catch(error){return json({error:"Could not close browser session.",detail:String(error?.message||error)},502);}
     }
+    if (url.pathname === "/api/capture-current-split" && request.method === "POST") {
+      if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
+      let body; try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
+      if(typeof body.sessionId!=="string"||typeof body.targetId!=="string") return json({error:"Open an interactive browser first."},400);
+      let target; try{target=validateTarget(body.url||"");}catch(error){return json({error:error.message},400);}
+      const width=Number(body.width),height=Number(body.height),scale=Number(body.scale);
+      if(!Number.isInteger(width)||width<320||width>2560||!Number.isInteger(height)||height<320||height>4000||![1,2,3].includes(scale))return json({error:"Invalid viewport settings."},400);
+      try{
+        const archive=await captureSegments(target,width,height,scale,env,{sessionId:body.sessionId,targetId:body.targetId});
+        const filename=(target.hostname.replace(/[^a-z0-9.-]/gi,"-")||"website")+"-screenshots.zip";
+        return new Response(archive,{status:200,headers:{"Content-Type":"application/zip","Content-Length":String(archive.length),"Content-Disposition":'attachment; filename="'+filename+'"',"Cache-Control":"no-store"}});
+      }catch(error){return json({error:"Interactive split screenshot failed.",detail:String(error?.message||error)},502);}
+    }
+
     if (url.pathname === "/api/capture-current" && request.method === "POST") {
       if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
       let body; try { body = await request.json(); } catch { return json({ error: "Invalid request." }, 400); }
