@@ -593,6 +593,40 @@ export default {
       finally { try{connection?.socket.close();}catch{} }
     }
 
+    if (url.pathname === "/api/record-stream" && request.headers.get("Upgrade") === "websocket") {
+      if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
+      const width=Number(url.searchParams.get("width")),height=Number(url.searchParams.get("height")),scale=Number(url.searchParams.get("scale"));
+      const duration=Number(url.searchParams.get("duration")),autoScroll=url.searchParams.get("autoScroll")==="1";
+      if(!Number.isInteger(width)||width<320||width>2560||!Number.isInteger(height)||height<320||height>4000||![1,2,3].includes(scale)||![5,10,15,20].includes(duration)) return json({error:"Invalid recording settings."},400);
+      let sessionId=url.searchParams.get("sessionId"),targetId=url.searchParams.get("targetId"),owned=false;
+      try {
+        if(!sessionId||!targetId) {
+          const target=validateTarget(url.searchParams.get("url")||"");
+          const opened=await createBrowserUseSession(env,width,height,scale,target.toString());
+          sessionId=opened.sessionId;targetId=opened.targetId;owned=true;
+        }
+        const pair=new WebSocketPair(),client=pair[0],server=pair[1];
+        server.accept();
+        const safeSend=(data)=>{try{if(server.readyState===1)server.send(JSON.stringify(data));}catch{}};
+        safeSend({type:"ready",sessionId,targetId});
+        const task=(async()=>{
+          try {
+            await streamBrowserUseRecording(env,sessionId,targetId,width,height,scale,duration,autoScroll,data=>safeSend({type:"frame",data}));
+            safeSend({type:"done"});
+          } catch(error) {
+            safeSend({type:"error",message:String(error?.message||error).slice(0,400)});
+          } finally {
+            if(owned) await stopBrowserUseSession(env,sessionId).catch(()=>{});
+            try{server.close(1000,"Recording finished");}catch{}
+          }
+        })();
+        ctx.waitUntil(task);
+        return new Response(null,{status:101,webSocket:client});
+      } catch(error) {
+        return json({error:"Could not start screen recording.",detail:String(error?.message||error)},502);
+      }
+    }
+
     if (url.pathname === "/api/record" && request.method === "POST") {
       if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
       let body;
