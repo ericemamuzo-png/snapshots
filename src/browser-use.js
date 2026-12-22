@@ -243,41 +243,70 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
       const metrics = await connection.send("Runtime.evaluate", {
         expression: `(() => {
           const root = document.scrollingElement || document.documentElement;
-          const startScroll = Math.max(0, root.scrollTop || window.scrollY || 0);
-          const maxScroll = Math.max(startScroll, root.scrollHeight - window.innerHeight);
+          const all = Array.from(document.querySelectorAll("*"));
+          const candidates = [{ element: root, index: -1, isRoot: true }];
+          all.forEach((element, index) => candidates.push({ element, index, isRoot: false }));
+          const usable = candidates.map(item => {
+            const el = item.element;
+            const style = getComputedStyle(el);
+            const rect = el.getBoundingClientRect();
+            const max = Math.max(0, el.scrollHeight - el.clientHeight);
+            const overflow = /(auto|scroll|overlay)/.test(style.overflowY);
+            const visible = rect.width > 2 && rect.height > 2 &&
+              rect.bottom > 0 && rect.top < window.innerHeight &&
+              rect.right > 0 && rect.left < window.innerWidth;
+            return { ...item, max, rect, visible, overflow };
+          }).filter(item => item.max > 2 && item.visible && (item.isRoot || item.overflow));
+          usable.sort((a, b) => {
+            if (a.isRoot !== b.isRoot && Math.abs(a.max - b.max) < 80) return a.isRoot ? -1 : 1;
+            return b.max - a.max;
+          });
+          const chosen = usable[0];
+          if (!chosen) return {
+            found: false, viewportWidth: window.innerWidth,
+            viewportHeight: window.innerHeight, pageHeight: root.scrollHeight
+          };
+          const el = chosen.element;
           return {
-            startScroll,
-            distance: maxScroll - startScroll,
-            viewportWidth: window.innerWidth,
-            viewportHeight: window.innerHeight
+            found: true, index: chosen.index, isRoot: chosen.isRoot,
+            startScroll: el.scrollTop || (chosen.isRoot ? window.scrollY : 0) || 0,
+            distance: Math.max(0, chosen.max - (el.scrollTop || 0)),
+            x: Math.max(1, Math.min(window.innerWidth - 1, Math.floor(chosen.rect.left + chosen.rect.width / 2))),
+            y: Math.max(1, Math.min(window.innerHeight - 1, Math.floor(chosen.rect.top + Math.min(chosen.rect.height * 0.55, chosen.rect.height - 2)))),
+            viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
+            elementTag: el.tagName, elementId: el.id || "",
+            elementClass: typeof el.className === "string" ? el.className.slice(0, 80) : ""
           };
         })()`,
         returnByValue: true
       });
       const page = metrics.result?.value || metrics.result?.result?.value || {};
       const distance = Math.max(0, Number(page.distance) || 0);
-      if (distance > 0) {
-        const speed = Math.max(120, Math.min(2400, Math.round(distance / Math.max(1, duration))));
-        await connection.send("Input.synthesizeScrollGesture", {
-          x: Math.max(1, Math.floor((Number(page.viewportWidth) || width) / 2)),
-          y: Math.max(1, Math.floor((Number(page.viewportHeight) || height) * 0.65)),
-          yDistance: distance,
-          speed,
-          gestureSourceType: "touch",
-          preventFling: true
-        });
-        const after = await connection.send("Runtime.evaluate", {
-          expression: `(() => {
-            const root = document.scrollingElement || document.documentElement;
-            return { scrollTop: Math.max(0, root.scrollTop || window.scrollY || 0) };
-          })()`,
-          returnByValue: true
-        });
-        const afterPage = after.result?.value || after.result?.result?.value || {};
-        const moved = Number(afterPage.scrollTop) > Number(page.startScroll || 0) + 2;
-        if (!moved) throw new Error("Automatic scrolling did not move the page. The page may use an inner scroll container.");
-        nativeScrollCompleted = true;
+      if (!page.found || distance <= 2) {
+        throw new Error("Automatic scrolling found no scrollable area with remaining content. Try a page with more content below the current position.");
       }
+      const speed = Math.max(120, Math.min(2400, Math.round(distance / Math.max(1, duration))));
+      await connection.send("Input.synthesizeScrollGesture", {
+        x: Number(page.x) || Math.max(1, Math.floor((Number(page.viewportWidth) || width) / 2)),
+        y: Number(page.y) || Math.max(1, Math.floor((Number(page.viewportHeight) || height) * 0.65)),
+        yDistance: distance,
+        speed,
+        gestureSourceType: "touch",
+        preventFling: true
+      });
+      const after = await connection.send("Runtime.evaluate", {
+        expression: `(() => {
+          const root = document.scrollingElement || document.documentElement;
+          const target = ${page.isRoot ? "true" : "false"} ? root : Array.from(document.querySelectorAll("*"))[${Number(page.index)}];
+          return { scrollTop: target ? (target.scrollTop || 0) : (root.scrollTop || window.scrollY || 0) };
+        })()`,
+        returnByValue: true
+      });
+      const afterPage = after.result?.value || after.result?.result?.value || {};
+      if (Number(afterPage.scrollTop) <= Number(page.startScroll || 0) + 2) {
+        throw new Error("Automatic scrolling did not move the selected scroll area (" + String(page.elementTag || "page") + ").");
+      }
+      nativeScrollCompleted = true;
     }
     if (!nativeScrollCompleted) await new Promise(resolve => setTimeout(resolve, durationMs));
     await connection.send("Page.stopScreencast").catch(() => {});
