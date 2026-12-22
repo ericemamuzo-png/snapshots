@@ -290,67 +290,6 @@ export default {
     }
     if (url.pathname === "/health") return json({ service: "Snapshots", status: "ready" });
 
-    // TEMPORARY: fixed-target full MP4 stream-read probe.
-    if (url.pathname === "/__full_mp4_probe_91e3" && request.method === "GET") {
-      if (url.searchParams.get("key") !== "full-mp4-probe-2026-12-22-3b8a") return json({ error: "Not found" }, 404);
-      let sessionId;
-      let socket;
-      let nextId = 0;
-      const pending = new Map();
-      try {
-        const session = await env.BROWSER.acquire({ targets: true, keepAlive: 60000 });
-        sessionId = session.sessionId;
-        const pageTarget = (session.targets || []).find(t => t.type === "page");
-        if (!pageTarget) throw new Error("No page target returned by Browser Run");
-        const connection = await env.BROWSER.connectSession(sessionId, { targetId: pageTarget.id });
-        const response = await connection.webSocket.fetch("http://host", { headers: { Upgrade: "websocket" } });
-        if (!response.webSocket) throw new Error("Browser Run did not return a CDP WebSocket");
-        socket = response.webSocket; socket.accept();
-        socket.addEventListener("message", event => {
-          const msg = JSON.parse(String(event.data));
-          if (msg.id && pending.has(msg.id)) {
-            const item = pending.get(msg.id); pending.delete(msg.id); clearTimeout(item.timer);
-            if (msg.error) item.reject(new Error(msg.error.message)); else item.resolve(msg.result || {});
-          }
-        });
-        socket.addEventListener("close", () => {
-          for (const item of pending.values()) { clearTimeout(item.timer); item.reject(new Error("CDP socket closed")); }
-          pending.clear();
-        });
-        function send(method, params = {}) {
-          const id = ++nextId;
-          return new Promise((resolve, reject) => {
-            const timer = setTimeout(() => { pending.delete(id); reject(new Error("CDP timeout: " + method)); }, 20000);
-            pending.set(id, { resolve, reject, timer });
-            socket.send(JSON.stringify({ id, method, params }));
-          });
-        }
-        await send("Page.startScreenRecording", { audio: false, maxWidth: 960, maxHeight: 540, frameRate: 12 });
-        await send("Page.navigate", { url: "https://the-kings-empire.vercel.app/properties.html" });
-        await new Promise(resolve => setTimeout(resolve, 5000));
-        const stopped = await send("Page.stopScreenRecording");
-        if (!stopped.stream) throw new Error("No recording stream returned");
-        let totalBytes = 0, reads = 0, eof = false, first = "", last = "";
-        while (!eof && reads < 256 && totalBytes < 24 * 1024 * 1024) {
-          const chunk = await send("IO.read", { handle: stopped.stream, size: 65536 });
-          const bytes = chunk.base64Encoded
-            ? Uint8Array.from(atob(chunk.data), c => c.charCodeAt(0))
-            : Uint8Array.from(chunk.data, c => c.charCodeAt(0));
-          if (!first && bytes.length) first = Array.from(bytes.slice(0, 32), n => n.toString(16).padStart(2,"0")).join("");
-          if (bytes.length) last = Array.from(bytes.slice(-32), n => n.toString(16).padStart(2,"0")).join("");
-          totalBytes += bytes.length; reads++; eof = !!chunk.eof;
-          if (!bytes.length && !eof) break;
-        }
-        await send("IO.close", { handle: stopped.stream }).catch(() => {});
-        return json({ recordingStarted: true, recordingStopped: true, totalBytes, readOperations: reads, eof, firstBytesHex: first, lastBytesHex: last, completeWithinLimits: eof && totalBytes > 0 });
-      } catch (error) {
-        return json({ error: "Full MP4 stream-read probe failed", detail: String(error?.message || error) }, 502);
-      } finally {
-        try { socket?.close(); } catch {}
-        if (sessionId) await env.BROWSER.closeSession(sessionId).catch(() => {});
-      }
-    }
-
     if (url.pathname === "/api/session" && request.method === "GET") {
       return json({ authenticated: await hasSession(request, dashboardPassword) });
     }
