@@ -254,7 +254,7 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
         })()`,
         returnByValue: true
       });
-      const page = metrics.result?.result?.value || {};
+      const page = metrics.result?.value || metrics.result?.result?.value || {};
       const distance = Math.max(0, Number(page.distance) || 0);
       if (distance > 0) {
         const speed = Math.max(120, Math.min(2400, Math.round(distance / Math.max(1, duration))));
