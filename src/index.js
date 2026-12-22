@@ -42,6 +42,7 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 .preview{display:none;margin-top:24px;border-top:1px solid #eee;padding-top:20px}
 .preview img{display:block;max-width:100%;max-height:620px;object-fit:contain;margin:14px auto;border:1px solid #eee;border-radius:8px;background:#f4f4f4}
 .recording-controls{margin-top:22px;padding-top:18px;border-top:1px solid #eee}
+.capture-actions{display:grid;grid-template-columns:1fr;gap:9px;margin-top:12px}.capture-actions .primary,.capture-actions .secondary{width:100%;margin:0;min-height:46px;height:auto;padding:12px 14px;font:600 14px system-ui}
 .recording-controls .secondary{width:100%;height:46px;font-weight:600}
 .video-preview{margin-top:18px}
 .video-preview video{display:block;width:100%;max-height:520px;background:#111;border-radius:10px;margin:12px 0}
@@ -84,15 +85,20 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 <div class="dimensions"><div><label for="width">Width (px)</label><input id="width" type="number" min="320" max="2560" value="390" required></div>
 <div><label for="height">Height (px)</label><input id="height" type="number" min="320" max="4000" value="844" required></div></div>
 <label for="scale">Image quality / scale</label><select id="scale"><option value="1">1× — smaller file</option><option value="2" selected>2× — recommended</option><option value="3">3× — highest resolution</option></select>
-<div class="options"><label><input id="fullPage" type="checkbox"> Capture full page</label><label><input id="splitPage" type="checkbox"> Split page into separate screenshots (ZIP)</label></div>
-<button class="primary" id="captureBtn">Capture screenshot</button>
+<div class="capture-actions">
+<button type="button" class="primary" id="captureFullBtn">Capture full page</button>
+<button type="button" class="secondary" id="captureScreenBtn">Capture only this screen</button>
+<button type="button" class="secondary" id="captureSplitBtn">Split page · Download ZIP</button>
+</div>
 </form>
 <div class="recording-controls">
 <label for="recordDuration">Screen recording duration</label>
 <select id="recordDuration"><option value="5">5 seconds</option><option value="10" selected>10 seconds</option><option value="15">15 seconds</option><option value="20">20 seconds</option></select>
-<div class="options"><label><input id="autoScroll" type="checkbox" checked> Scroll down from my current position during recording</label></div>
-<div class="small" style="margin-top:4px">Turn this off to record only the visible section without moving the page.</div>
-<button type="button" class="secondary" id="recordBtn">Record from this position (MP4 · silent)</button>
+<div class="small" style="margin-top:4px">Choose whether to record only the visible screen or continue from your current browser position to the bottom of the page.</div>
+<div class="capture-actions">
+<button type="button" class="secondary" id="recordScreenBtn">Record only this screen</button>
+<button type="button" class="secondary" id="recordDownBtn">Record from this position to the end</button>
+</div>
 <div class="status" id="recordStatus" role="status"></div>
 <div class="video-preview" id="videoPreview" style="display:none"><strong>Recording ready</strong><div id="videoMeta" class="small"></div><video id="recordedVideo" controls playsinline></video><div class="video-actions"><a id="videoDownload" class="secondary" download="website-recording.mp4">Save MP4</a><button type="button" id="convertBtn" class="secondary">Prepare Android-compatible MP4</button></div><div class="small" id="convertStatus"></div></div>
 </div>
@@ -118,6 +124,26 @@ document.querySelectorAll('[data-preset]').forEach(b=>b.addEventListener('click'
 $('width').addEventListener('input',()=>document.querySelectorAll('[data-preset]').forEach(x=>x.classList.remove('active')));
 $('height').addEventListener('input',()=>document.querySelectorAll('[data-preset]').forEach(x=>x.classList.remove('active')));
 let activeBrowserSession=null;
+const captureButtons=[$('captureFullBtn'),$('captureScreenBtn'),$('captureSplitBtn')];
+async function runCapture(mode){
+ const btn=mode==='full'?$('captureFullBtn'):mode==='screen'?$('captureScreenBtn'):$('captureSplitBtn');
+ const url=$('url').value.trim();
+ if(!url){$('status').textContent='Enter a website URL first.';$('url').focus();return;}
+ captureButtons.forEach(x=>x.disabled=true);btn.textContent='Capturing…';$('status').textContent=mode==='full'?'Capturing the full page…':mode==='split'?'Creating separate page screenshots…':'Capturing the current visible screen…';$('preview').style.display='none';
+ try{
+  const split=mode==='split',fullPage=mode==='full',interactive=!!activeBrowserSession;
+  const endpoint=interactive?(split?'/api/capture-current-split':'/api/capture-current'):(split?'/api/capture-split':'/api/capture');
+  const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value),fullPage,...(interactive?activeBrowserSession:{})})});
+  if(!r.ok){let m='Capture failed';try{const d=await r.json();m=(d.error||m)+(d.detail?': '+d.detail:'');}catch{}throw Error(m);}
+  const blob=await r.blob(),objectUrl=URL.createObjectURL(blob),host=(new URL(url)).hostname.replace(/[^a-z0-9.-]/gi,'-')||'website';
+  if(split){if(!blob.type.includes('zip'))throw Error('The server did not return a ZIP archive.');const a=document.createElement('a');a.href=objectUrl;a.download=host+'-screenshots.zip';a.click();$('status').textContent='Split-page screenshots saved as a ZIP file.';}
+  else{if(!blob.type.includes('image/png'))throw Error('The server did not return a PNG image.');$('shot').src=objectUrl;$('download').href=objectUrl;$('download').download=host+(fullPage?'-full-page':'-screen')+'.png';$('meta').textContent=(fullPage?'Full page':'Visible screen')+' · '+(blob.size/1024).toFixed(1)+' KB PNG';$('preview').style.display='block';$('status').textContent='Capture completed.';}
+ }catch(err){$('status').textContent=err.message;if(err.message==='Unauthorized')await check();}
+ finally{captureButtons.forEach(x=>x.disabled=false);$('captureFullBtn').textContent='Capture full page';$('captureScreenBtn').textContent='Capture only this screen';$('captureSplitBtn').textContent='Split page · Download ZIP';}
+}
+$('captureFullBtn').addEventListener('click',()=>runCapture('full'));
+$('captureScreenBtn').addEventListener('click',()=>runCapture('screen'));
+$('captureSplitBtn').addEventListener('click',()=>runCapture('split'));
 $('browseBtn').addEventListener('click',async()=>{
  const raw=$('browseUrl').value.trim()||$('url').value.trim();
  if(!raw){$('browseStatus').textContent='Enter a website URL first.';$('browseUrl').focus();return;}
@@ -194,22 +220,24 @@ $('convertBtn').addEventListener('click',async()=>{
     btn.disabled=false;
   }
 });
-$('recordBtn').addEventListener('click',async()=>{
-  const btn=$('recordBtn');
-  if(!$('url').value){$('recordStatus').textContent='Enter a website URL first.';$('url').focus();return;}
-  btn.disabled=true;btn.textContent='Recording…';$('recordStatus').textContent=activeBrowserSession?($('autoScroll').checked?'Recording from your current scroll position and moving down the page…':'Recording the current visible section…'):'Opening the website and recording its screen…';$('videoPreview').style.display='none';
-  try{
-    const r=await fetch('/api/record',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('url').value,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value),duration:Number($('recordDuration').value),autoScroll:$('autoScroll').checked,...(activeBrowserSession||{})})});
-    if(!r.ok){let m='Screen recording failed';try{const d=await r.json();m=d.detail?(d.error||m)+': '+String(d.detail).slice(0,500):(d.error||m);}catch{}throw Error(m);}
-    const blob=await r.blob();if(!blob.type.includes('video/mp4'))throw Error('The server did not return an MP4 video.');
-    if(lastVideoUrl)URL.revokeObjectURL(lastVideoUrl);
-    lastVideoUrl=URL.createObjectURL(blob);$('recordedVideo').src=lastVideoUrl;$('videoDownload').href=lastVideoUrl;
-    const host=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-');$('videoDownload').download=host+'-screen-recording.mp4';
-    $('videoMeta').textContent=$('recordDuration').value+' seconds · '+(blob.size/1024).toFixed(1)+' KB · MP4 video (silent)';
-    $('videoPreview').style.display='block';$('recordStatus').textContent='Recording completed.';$('convertStatus').textContent=supportedH264Mp4Type()&&typeof $('recordedVideo').captureStream==='function'?'H.264 export is available on this browser.':'H.264 export is not available in this browser; original AV1 recording is unchanged.';$('convertBtn').disabled=!supportedH264Mp4Type()||typeof $('recordedVideo').captureStream!=='function';$('convertBtn').textContent='Prepare Android-compatible MP4';
-  }catch(err){$('recordStatus').textContent=err.message;if(err.message==='Unauthorized')await check();}
-  finally{btn.disabled=false;btn.textContent='Record screen (MP4 · silent)';}
-});
+async function runRecording(autoScroll){
+ const btn=autoScroll?$('recordDownBtn'):$('recordScreenBtn'),buttons=[$('recordDownBtn'),$('recordScreenBtn')];
+ if(!$('url').value){$('recordStatus').textContent='Enter a website URL first.';$('url').focus();return;}
+ buttons.forEach(x=>x.disabled=true);btn.textContent='Recording…';$('recordStatus').textContent=activeBrowserSession?(autoScroll?'Recording from your current browser position to the bottom…':'Recording only the current visible screen…'):'Opening the website and recording…';$('videoPreview').style.display='none';
+ try{
+  const r=await fetch('/api/record',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('url').value,width:Number($('width').value),height:Number($('height').value),scale:Number($('scale').value),duration:Number($('recordDuration').value),autoScroll,...(activeBrowserSession||{})})});
+  if(!r.ok){let m='Screen recording failed';try{const d=await r.json();m=d.detail?(d.error||m)+': '+String(d.detail).slice(0,500):(d.error||m);}catch{}throw Error(m);}
+  const blob=await r.blob();if(!blob.type.includes('video/mp4'))throw Error('The server did not return an MP4 video.');
+  if(lastVideoUrl)URL.revokeObjectURL(lastVideoUrl);
+  lastVideoUrl=URL.createObjectURL(blob);$('recordedVideo').src=lastVideoUrl;$('videoDownload').href=lastVideoUrl;
+  const host=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-');$('videoDownload').download=host+(autoScroll?'-from-position-to-end':'-current-screen')+'.mp4';
+  $('videoMeta').textContent=$('recordDuration').value+' seconds · '+(blob.size/1024).toFixed(1)+' KB · MP4 video (silent)';
+  $('videoPreview').style.display='block';$('recordStatus').textContent='Recording completed.';$('convertStatus').textContent=supportedH264Mp4Type()&&typeof $('recordedVideo').captureStream==='function'?'H.264 export is available on this browser.':'H.264 export is not available in this browser; original AV1 recording is unchanged.';$('convertBtn').disabled=!supportedH264Mp4Type()||typeof $('recordedVideo').captureStream!=='function';$('convertBtn').textContent='Prepare Android-compatible MP4';
+ }catch(err){$('recordStatus').textContent=err.message;if(err.message==='Unauthorized')await check();}
+ finally{buttons.forEach(x=>x.disabled=false);$('recordScreenBtn').textContent='Record only this screen';$('recordDownBtn').textContent='Record from this position to the end';}
+}
+$('recordScreenBtn').addEventListener('click',()=>runRecording(false));
+$('recordDownBtn').addEventListener('click',()=>runRecording(true));
 $('again').addEventListener('click',()=>$('url').focus());
 if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));}
 check();
@@ -502,6 +530,7 @@ export default {
         socket.addEventListener("message",event=>{let msg;try{msg=JSON.parse(String(event.data));}catch{return;}const item=pending.get(msg.id);if(!item)return;pending.delete(msg.id);clearTimeout(item.timer);msg.error?item.reject(new Error(msg.error.message||"Browser command failed.")):item.resolve(msg.result||{});});
         await send("Page.enable");
         await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:scale,mobile:width<=600,screenWidth:width,screenHeight:height});
+        if(width<=600) await send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
         await send("Page.navigate",{url:target.toString()});
         await new Promise(resolve=>setTimeout(resolve,1200));
         try{socket.close();}catch{}
