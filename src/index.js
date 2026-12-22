@@ -295,22 +295,16 @@ async function recordWebsite(target, width, height, scale, duration, autoScroll,
           el.style.setProperty("overflow-anchor", "none", "important");
         }
         const duration = ${durationMs};
-        const fps = 24;
-        const totalFrames = Math.max(1, Math.round(duration / 1000 * fps));
         const maxScroll = Math.max(0, root.scrollHeight - window.innerHeight);
         const startedAt = performance.now();
-        let lastFrame = -1;
         function step(now) {
-          const frame = Math.min(totalFrames, Math.floor((now - startedAt) / 1000 * fps));
-          if (frame !== lastFrame) {
-            lastFrame = frame;
-            root.scrollTop = maxScroll * frame / totalFrames;
-          }
-          if (frame < totalFrames) requestAnimationFrame(step);
+          const progress = Math.min(1, Math.max(0, (now - startedAt) / duration));
+          root.scrollTop = maxScroll * progress;
+          if (progress < 1) requestAnimationFrame(step);
         }
         root.scrollTop = 0;
         requestAnimationFrame(step);
-        return { fps, totalFrames, maxScroll };
+        return { maxScroll, duration };
       })()`;
       await send("Runtime.evaluate", { expression, returnByValue: true });
     }
