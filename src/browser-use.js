@@ -64,7 +64,7 @@ export async function createBrowserUseSession(env, width, height, scale, initial
   }
 }
 
-export async function connectBrowserUseSession(env, sessionId, targetId) {
+export async function connectBrowserUseSession(env, sessionId, targetId, onEvent = null) {
   const session = await api(env, "/browsers/" + encodeURIComponent(sessionId));
   if (session.status !== "active" || !session.cdpUrl) throw new Error("This browser session has ended. Open the website again.");
   const page = await targetList(session.cdpUrl);
@@ -93,7 +93,8 @@ async function connectTarget(webSocketUrl) {
   socket.addEventListener("message", event => {
     let message;
     try { message = JSON.parse(String(event.data)); } catch { return; }
-    if (!message.id || !pending.has(message.id)) return;
+    if (!message.id) { onEvent?.(message); return; }
+    if (!pending.has(message.id)) return;
     const item = pending.get(message.id);
     pending.delete(message.id);
     clearTimeout(item.timer);
