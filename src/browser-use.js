@@ -22,7 +22,6 @@ async function targetList(cdpUrl) {
   const base = new URL(cdpUrl);
   base.protocol = base.protocol === "https:" ? "https:" : "http:";
   base.pathname = "/json/list";
-  base.search = "";
   const response = await fetch(base);
   if (!response.ok) throw new Error("Could not inspect the cloud browser tabs.");
   const targets = await response.json();
@@ -31,11 +30,11 @@ async function targetList(cdpUrl) {
   return page;
 }
 
-export async function createBrowserUseSession(env, width, height, initialUrl) {
+export async function createBrowserUseSession(env, width, height, scale, initialUrl) {
   const session = await api(env, "/browsers", {
     method: "POST",
     body: {
-      timeout: 60,
+      timeout: 20,
       browserScreenWidth: width,
       browserScreenHeight: height,
       allowResizing: false,
@@ -50,7 +49,7 @@ export async function createBrowserUseSession(env, width, height, initialUrl) {
     try {
       await connection.send("Page.enable");
       await connection.send("Emulation.setDeviceMetricsOverride", {
-        width, height, deviceScaleFactor: 1, mobile: width <= 600,
+        width, height, deviceScaleFactor: scale, mobile: width <= 600,
         screenWidth: width, screenHeight: height,
       });
       if (width <= 600) await connection.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
@@ -73,7 +72,6 @@ export async function connectBrowserUseSession(env, sessionId, targetId) {
     const targets = await (async () => {
       const base = new URL(session.cdpUrl);
       base.pathname = "/json/list";
-      base.search = "";
       const response = await fetch(base);
       if (!response.ok) throw new Error("Could not inspect the cloud browser tabs.");
       return response.json();
