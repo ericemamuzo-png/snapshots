@@ -20,7 +20,7 @@ async function api(env, path, options = {}) {
 
 async function targetList(cdpUrl) {
   const base = new URL(cdpUrl);
-  base.protocol = base.protocol === "https:" ? "https:" : "http:";
+  base.protocol = base.protocol === "wss:" || base.protocol === "https:" ? "https:" : "http:";
   base.pathname = "/json/list";
   const response = await fetch(base);
   if (!response.ok) throw new Error("Could not inspect the cloud browser tabs.");
@@ -80,13 +80,15 @@ export async function connectBrowserUseSession(env, sessionId, targetId, onEvent
     })();
     const selected = Array.isArray(targets) ? targets.find(item => item.id === targetId && item.type === "page" && item.webSocketDebuggerUrl) : null;
     if (!selected) throw new Error("The selected browser tab is no longer available.");
-    return connectTarget(selected.webSocketDebuggerUrl);
+    return connectTarget(selected.webSocketDebuggerUrl, onEvent);
   }
-  return connectTarget(page.webSocketDebuggerUrl);
+  return connectTarget(page.webSocketDebuggerUrl, onEvent);
 }
 
-async function connectTarget(webSocketUrl) {
-  const response = await fetch(webSocketUrl, { headers: { Upgrade: "websocket" } });
+async function connectTarget(webSocketUrl, onEvent = null) {
+  const endpoint = new URL(webSocketUrl);
+  endpoint.protocol = endpoint.protocol === "wss:" ? "https:" : "http:";
+  const response = await fetch(endpoint, { headers: { Upgrade: "websocket" } });
   if (!response.webSocket) throw new Error("Could not connect to the cloud browser control channel.");
   const socket = response.webSocket;
   socket.accept();
