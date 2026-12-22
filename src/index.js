@@ -163,13 +163,6 @@ viewStage.addEventListener('pointerdown',e=>{if(!browserViewSocket||browserViewS
 viewStage.addEventListener('pointermove',e=>{if(!browserPointerDown)return;e.preventDefault();const now=performance.now();if(now-lastTouchSent<22)return;lastTouchSent=now;const p=viewCoords(e);sendBrowserTouch('touchMove',p.x,p.y);});
 function endBrowserPointer(){if(browserPointerDown){browserPointerDown=false;sendBrowserTouch('touchEnd',0,0);}}
 viewStage.addEventListener('pointerup',endBrowserPointer);viewStage.addEventListener('pointercancel',endBrowserPointer);
-function connectBrowserView(){
- closeBrowserView();$('browserViewer').hidden=false;document.body.style.overflow='hidden';$('browserViewerStatus').textContent='Connecting to private browser…';viewCanvas.width=Number($('width').value);viewCanvas.height=Number($('height').value);
- const p=new URLSearchParams({sessionId:activeBrowserSession.sessionId,targetId:activeBrowserSession.targetId,width:$('width').value,height:$('height').value,scale:$('scale').value});
- const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/api/browser-view?'+p.toString());browserViewSocket=ws;
- ws.onmessage=e=>{let d;try{d=JSON.parse(e.data);}catch{return;}if(d.type==='ready'){$('browserViewerStatus').textContent='Connected · Drag the page to scroll';return;}if(d.type==='frame'){const img=new Image();img.onload=()=>{const c=viewCanvas.getContext('2d');if(viewCanvas.width!==img.naturalWidth||viewCanvas.height!==img.naturalHeight){viewCanvas.width=img.naturalWidth;viewCanvas.height=img.naturalHeight;}c.drawImage(img,0,0,viewCanvas.width,viewCanvas.height);};img.src='data:image/jpeg;base64,'+d.data;return;}if(d.type==='error')$('browserViewerStatus').textContent=d.message||'Live view error.';};
- ws.onerror=()=>{$('browserViewerStatus').textContent='Live view connection failed.';};ws.onclose=()=>{if(browserViewSocket===ws){browserViewSocket=null;if(!$('browserViewer').hidden)$('browserViewerStatus').textContent='Live view disconnected.';}};
-}
 $('browseBtn').addEventListener('click',async()=>{
  const raw=$('browseUrl').value.trim()||$('url').value.trim();if(!raw){$('browseStatus').textContent='Enter a website URL first.';$('browseUrl').focus();return;}
  const btn=$('browseBtn');btn.disabled=true;btn.textContent='Starting browser…';$('browseStatus').textContent='Starting a private browser session…';
