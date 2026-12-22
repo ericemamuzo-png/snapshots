@@ -290,16 +290,6 @@ export default {
     }
     if (url.pathname === "/health") return json({ service: "Snapshots", status: "ready" });
 
-    // TEMPORARY: fixed-target end-to-end MP4 helper verification.
-    if (url.pathname === "/__record_helper_check_42a1" && request.method === "GET") {
-      if (url.searchParams.get("key") !== "record-helper-check-2026-12-22-a7e2") return json({ error: "Not found" }, 404);
-      try {
-        const videoResponse = await recordWebsite(new URL("https://the-kings-empire.vercel.app/properties.html"), 390, 844, 1, 5, true, env);
-        const bytes = new Uint8Array(await videoResponse.arrayBuffer());
-        return json({ status: videoResponse.status, contentType: videoResponse.headers.get("Content-Type"), bytes: bytes.length, ftyp: String.fromCharCode(bytes[4],bytes[5],bytes[6],bytes[7]), firstBytesHex: Array.from(bytes.slice(0,16),n=>n.toString(16).padStart(2,"0")).join(""), lastBytes: Array.from(bytes.slice(-8),n=>n.toString(16).padStart(2,"0")).join(""), ok: videoResponse.ok && bytes.length > 16 && String.fromCharCode(bytes[4],bytes[5],bytes[6],bytes[7]) === "ftyp" });
-      } catch (error) { return json({ error: "End-to-end recording helper failed", detail: String(error?.message || error) }, 502); }
-    }
-
     if (url.pathname === "/api/session" && request.method === "GET") {
       return json({ authenticated: await hasSession(request, dashboardPassword) });
     }
