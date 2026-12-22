@@ -73,6 +73,7 @@ export async function connectBrowserUseSession(env, sessionId, targetId, onEvent
   if (targetId && page.id !== targetId) {
     const targets = await (async () => {
       const base = new URL(session.cdpUrl);
+      base.protocol = base.protocol === "wss:" || base.protocol === "https:" ? "https:" : "http:";
       base.pathname = "/json/list";
       const response = await fetch(base);
       if (!response.ok) throw new Error("Could not inspect the cloud browser tabs.");
