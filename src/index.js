@@ -153,7 +153,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     // Support the existing secret binding, which was created with a trailing period.
-    const dashboardPassword = dashboardPassword || env["DASHBOARD_PASSWORD."];
+    const dashboardPassword = env.DASHBOARD_PASSWORD || env["DASHBOARD_PASSWORD."];
     if (request.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
     if (url.pathname === "/" || url.pathname === "/dashboard") {
