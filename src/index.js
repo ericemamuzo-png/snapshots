@@ -22,7 +22,7 @@ const dashboard = String.raw`<!doctype html>
 @media(max-width:700px){.intro-wrap{padding:18px 18px 34px}.hero{grid-template-columns:1fr;gap:12px;padding:42px 0 20px}.hero-media{min-height:130px;order:-1}.hero-media img{max-height:190px}.hero h1{font-size:42px}.brand-lockup img{width:92px}.app-shell{padding:18px 14px 40px}}
 main{width:min(760px,100%);margin:0 auto;padding:32px 20px 60px}
 header{display:flex;align-items:center;justify-content:space-between;margin-bottom:36px}
-.brand{font-size:20px;font-weight:700;letter-spacing:-.7px}.brand span{font-weight:400;color:#777}
+.brand{display:flex;align-items:center;gap:11px;font-size:20px;font-weight:700;letter-spacing:-.7px}.brand img{width:42px;height:42px;object-fit:contain;flex:none}.brand-title{display:flex;flex-direction:column;line-height:1.15}.brand-title small{margin-top:4px;font-size:11px;font-weight:400;letter-spacing:0;color:#777}
 .panel{background:#fff;border:1px solid #e7e7e4;border-radius:18px;padding:24px;box-shadow:0 8px 32px #11108}
 h1{font-size:27px;letter-spacing:-1px;margin:0 0 6px}p.sub{margin:0 0 24px;color:#737373}
 label{display:block;font-weight:600;font-size:13px;margin:18px 0 7px}
@@ -62,7 +62,7 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 <section id="aboutPage" class="info-page"><button class="back-link" data-back>← Back</button><h1>About Snapshots</h1><p>Snapshots is a private website-capture utility created by Christo Way. It helps you capture website screenshots at selected viewport sizes, split long pages into separate images, and record short MP4 walkthroughs.</p><p>It is designed to keep the workflow straightforward: enter a website address, choose your viewport and capture method, then save the result.</p><p><strong>Snapshots is currently private.</strong> Dashboard access requires a password.</p></section>
 <section id="faqPage" class="info-page"><button class="back-link" data-back>← Back</button><h1>Frequently asked questions</h1><h2>Is Snapshots publicly available?</h2><p>No. It is currently private and requires an access password.</p><h2>What can I capture?</h2><p>You can save a standard screenshot, a full-page screenshot, or separate viewport-sized screenshots packaged in a ZIP file.</p><h2>Can I record a website?</h2><p>Yes. Snapshots can record a short, silent MP4 walkthrough, with optional automatic scrolling.</p><h2>Does it work on mobile?</h2><p>Yes. The interface is responsive and can be installed from a supported browser when the install option is available.</p><h2>Who made Snapshots?</h2><p>Snapshots was made by Christo Way.</p></section>
 <main class="app-shell" id="appShell" hidden>
-<header><div class="brand">SNAPSHOTS <span>/ by Christo Way</span></div><button id="logout" class="secondary" hidden>Sign out</button></header>
+<header><div class="brand"><img src="/brand/snapshots-icon-192.png" alt="Snapshots app icon"><span class="brand-title">SNAPSHOTS <small>/ by Christo Way</small></span></div><button id="logout" class="secondary" hidden>Sign out</button></header>
 <section id="login" class="panel" hidden><h1>Private dashboard</h1><p class="sub">Sign in to use your screenshot service.</p>
 <form id="loginForm"><label for="password">Dashboard password</label><input id="password" type="password" autocomplete="current-password" required><button class="primary" id="loginBtn">Sign in</button></form><div class="status" id="loginStatus"></div></section>
 <section id="app" hidden><div class="panel">
@@ -96,9 +96,26 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 const $=id=>document.getElementById(id);
 let deferredInstallPrompt=null;
 const installButton=$('installApp'),installHelp=$('installHelp');
-window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();deferredInstallPrompt=event;installButton.textContent='Install app';installHelp.classList.remove('show');});
-installButton.addEventListener('click',async()=>{if(deferredInstallPrompt){deferredInstallPrompt.prompt();const choice=await deferredInstallPrompt.userChoice;deferredInstallPrompt=null;if(choice.outcome==='accepted'){installButton.textContent='Installing…';installHelp.classList.remove('show');}else{installButton.textContent='Install app';installHelp.classList.add('show');}}else{installHelp.classList.toggle('show');}});
-window.addEventListener('appinstalled',()=>{installButton.textContent='App installed';installButton.disabled=true;installHelp.classList.remove('show');});
+const isStandalone=()=>window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;
+function showInstallHelp(){
+  const ua=navigator.userAgent||'';
+  if(isStandalone()){installHelp.textContent='Snapshots is already installed on this device.';}
+  else if(/iphone|ipad|ipod/i.test(ua)){installHelp.textContent='To install Snapshots on iPhone or iPad: tap the Share button in Safari, choose “Add to Home Screen”, then tap Add.';}
+  else if(/android/i.test(ua)){installHelp.textContent='To install Snapshots on Android: open this page in Chrome, tap the browser menu (⋮), then choose “Install app” or “Add to Home screen”. If the option is missing, refresh the page and try again after it finishes loading.';}
+  else{installHelp.textContent='To install Snapshots on desktop: use the install icon at the right side of the browser address bar, or open the browser menu and choose “Install Snapshots”.';}
+  installHelp.classList.add('show');
+}
+window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();deferredInstallPrompt=event;installButton.textContent='Install app';installButton.disabled=false;installHelp.classList.remove('show');});
+installButton.addEventListener('click',async()=>{
+  if(isStandalone()){showInstallHelp();return;}
+  if(deferredInstallPrompt){
+    const promptEvent=deferredInstallPrompt;deferredInstallPrompt=null;
+    try{await promptEvent.prompt();const choice=await promptEvent.userChoice;if(choice.outcome==='accepted'){installButton.textContent='Installing…';installHelp.classList.remove('show');}else{installButton.textContent='Install app';showInstallHelp();}}
+    catch{showInstallHelp();}
+  }else{showInstallHelp();}
+});
+window.addEventListener('appinstalled',()=>{installButton.textContent='App installed';installButton.disabled=true;installHelp.textContent='Snapshots has been installed.';installHelp.classList.add('show');});
+if(isStandalone()){installButton.textContent='App installed';installButton.disabled=true;}
 const welcome=$('welcome'),aboutPage=$('aboutPage'),faqPage=$('faqPage'),appShell=$('appShell');
 function showInfo(which){welcome.style.display='none';aboutPage.style.display=which==='about'?'block':'none';faqPage.style.display=which==='faq'?'block':'none';appShell.hidden=true;}
 document.querySelectorAll('[data-page]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();showInfo(a.dataset.page);}));
