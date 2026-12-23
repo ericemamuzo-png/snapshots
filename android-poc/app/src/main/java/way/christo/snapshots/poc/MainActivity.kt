@@ -954,7 +954,7 @@ class MainActivity : Activity() {
         val scroll = android.widget.ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
-            addView(content, android.widget.ScrollView.LayoutParams(-1, -2))
+            addView(content, android.widget.FrameLayout.LayoutParams(-1, -2))
         }
         page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         page.addView(textLine("A Christo Way product", 13f).apply {
