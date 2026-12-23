@@ -252,28 +252,10 @@ class MainActivity : Activity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (!url.isNullOrBlank()) address.setText(url)
                     applyViewportLayout()
-                    val desktopViewportScript = if (displayMode == "Desktop") {
-                        """
-                            (function() {
-                                var head = document.head || document.getElementsByTagName('head')[0];
-                                if (head) {
-                                    var meta = document.querySelector('meta[name="viewport"]');
-                                    if (!meta) {
-                                        meta = document.createElement('meta');
-                                        meta.name = 'viewport';
-                                        head.appendChild(meta);
-                                    }
-                                    meta.setAttribute('content',
-                                        'width=1366, initial-scale=1.0, minimum-scale=0.25, maximum-scale=5.0, user-scalable=yes');
-                                }
-                                return true;
-                            })();
-                        """.trimIndent()
-                    } else "true"
-                    evaluateJavascript(desktopViewportScript) {
+                    enforceDesktopViewport(webView) {
                         // Give the viewport meta change time to trigger a responsive relayout.
-                        postDelayed({
-                            evaluateJavascript("window.innerWidth") { rawWidth ->
+                        webView.postDelayed({
+                            webView.evaluateJavascript("window.innerWidth") { rawWidth ->
                                 val cssWidth = rawWidth?.trim('"')?.toIntOrNull() ?: 0
                                 status.text = if (cssWidth > 0) "$displayMode view · ${cssWidth}px viewport · Ready"
                                     else "$displayMode view · Ready"
@@ -383,6 +365,30 @@ class MainActivity : Activity() {
         applyViewportLayout()
         status.text = "$displayMode website mode"
         if (reload && !currentUrl.isNullOrBlank()) { webView.reload(); recordingWebView?.reload() }
+    }
+
+    private fun enforceDesktopViewport(target: WebView, after: () -> Unit) {
+        if (displayMode != "Desktop") {
+            after()
+            return
+        }
+        val script = """
+            (function() {
+                var head = document.head || document.getElementsByTagName('head')[0];
+                if (head) {
+                    var meta = document.querySelector('meta[name="viewport"]');
+                    if (!meta) {
+                        meta = document.createElement('meta');
+                        meta.name = 'viewport';
+                        head.appendChild(meta);
+                    }
+                    meta.setAttribute('content',
+                        'width=1366, initial-scale=1.0, minimum-scale=0.25, maximum-scale=5.0, user-scalable=yes');
+                }
+                return true;
+            })();
+        """.trimIndent()
+        target.evaluateJavascript(script) { after() }
     }
 
     private fun applyViewportLayout() {
@@ -949,7 +955,9 @@ class MainActivity : Activity() {
                         settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, url: String?) {
-                                status.post { status.text = "Recording webpage · ${chosenWidth} × ${chosenHeight}" }
+                                enforceDesktopViewport(captureBrowser) {
+                                    status.post { status.text = "Recording webpage · ${chosenWidth} × ${chosenHeight}" }
+                                }
                             }
                         }
                         webChromeClient = WebChromeClient()
