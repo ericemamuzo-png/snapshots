@@ -555,7 +555,7 @@ export default {
           await new Promise((resolve,reject)=>{
             let timer;
             const finish=()=>{clearTimeout(timer);resolve();};
-            timer=setTimeout(()=>{if(frameAckResolve===finish)frameAckResolve=null;reject(new Error("The recording app did not acknowledge a video frame."));},15000);
+            timer=setTimeout(()=>{if(frameAckResolve===finish)frameAckResolve=null;reject(new Error("The recording app did not accept a video frame into its buffer within 45 seconds."));},45000);
             frameAckResolve=finish;
             try{server.send(JSON.stringify({type:"frame",data}));}catch(error){clearTimeout(timer);frameAckResolve=null;reject(error);}
           });
