@@ -107,4 +107,76 @@ class SnapshotsSmokeTest {
         } == true
         assertTrue("The recording output should be a non-empty MP4 file", saved)
     }
+
+    @Test
+    fun navigationAndAppearanceSettingsWorkAcrossSections() {
+        val device = launchSnapshots()
+
+        fun openDrawer() {
+            val menu = device.wait(Until.findObject(By.text("☰")), 10_000)
+            assertNotNull("The navigation menu button should be available", menu)
+            menu!!.click()
+            assertTrue("Navigation drawer should show its destinations",
+                device.wait(Until.hasObject(By.text("Settings")), 5_000))
+        }
+
+        fun visit(destination: String, expectedHeading: String) {
+            openDrawer()
+            val item = device.wait(Until.findObject(By.text(destination)), 5_000)
+            assertNotNull("Navigation should include $destination", item)
+            item!!.click()
+            assertTrue("$destination should open and display $expectedHeading",
+                device.wait(Until.hasObject(By.text(expectedHeading)), 10_000))
+        }
+
+        visit("Browser", "Snap")
+        assertNotNull("Browser should expose its address field",
+            device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5_000))
+
+        visit("Captures", "Your captures")
+        assertTrue("Capture library should show its saved-item count",
+            device.hasObject(By.textContains("saved items")))
+
+        // Return to Home using the capture screen's own back action.
+        device.findObject(By.text("← Back")).click()
+        assertTrue("Back from captures should return to the home screen",
+            device.wait(Until.hasObject(By.text("SNAPSHOTS")), 5_000))
+
+        visit("Settings", "Appearance")
+        val changeTheme = device.wait(Until.findObject(By.textContains("Change theme")), 5_000)
+        assertNotNull("Settings should provide a theme selector", changeTheme)
+        changeTheme!!.click()
+        val darkOption = device.wait(Until.findObject(By.text("Dark")), 5_000)
+        assertNotNull("Theme selector should offer Dark", darkOption)
+        darkOption!!.click()
+        assertTrue("Dark theme preference should be saved and shown",
+            device.wait(Until.hasObject(By.text("Change theme  ·  Dark")), 5_000))
+
+        device.findObject(By.textContains("Change theme")).click()
+        val systemOption = device.wait(Until.findObject(By.text("System default")), 5_000)
+        assertNotNull("Theme selector should offer System default", systemOption)
+        systemOption!!.click()
+        assertTrue("System theme preference should be saved and shown",
+            device.wait(Until.hasObject(By.text("Change theme  ·  System default")), 5_000))
+
+        // The remaining information destinations must all be reachable and return safely.
+        device.findObject(By.text("← Back")).click()
+        assertTrue("Settings back action should return home",
+            device.wait(Until.hasObject(By.text("SNAPSHOTS")), 5_000))
+        visit("FAQ", "FAQ")
+        device.findObject(By.text("← Back")).click()
+        visit("About", "About")
+        device.findObject(By.text("← Back")).click()
+        visit("Support", "Support")
+        device.findObject(By.text("← Back")).click()
+        assertTrue("Back navigation should finish at Home",
+            device.wait(Until.hasObject(By.text("SNAPSHOTS")), 5_000))
+
+        // Android back from the browser should return to Home when no webpage history exists.
+        visit("Browser", "Snap")
+        device.pressBack()
+        assertTrue("System back from an empty browser should return Home",
+            device.wait(Until.hasObject(By.text("SNAPSHOTS")), 5_000))
+    }
+
 }
