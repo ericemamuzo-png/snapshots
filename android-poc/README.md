@@ -1,16 +1,15 @@
 # Snapshots Android capture proof of concept
 
-This is an isolated native Android experiment. It does not replace or modify the Cloudflare Worker, the production app, or the existing Browser Use integration.
+This is an isolated native Android experiment. It does not replace or modify the Cloudflare Worker, production app, or existing Browser Use integration.
 
-## What it currently contains
+## Current milestone
 
-- A native Android Activity with a Chromium-based WebView browser and address/search field.
-- Browser navigation and back controls.
-- A Snap menu with visible-area and full-page PNG capture choices.
-- Native MP4 recording using Android MediaProjection + MediaRecorder (H.264), not a screenshot-frame assembly pipeline.
-- Selectable 1280×720 and 1920×1080 output dimensions.
-- The browser controls and Android system bars are hidden while recording so the intended recording view is the webpage only.
-- The Android Back action stops recording and finalizes the MP4.
+The branch contains two separate experiments:
+
+1. **Browser POC:** a WebView browser with address/search, navigation, Snap options, and an earlier MediaProjection recording path. That recording path mirrors the phone display and is not the target architecture.
+2. **Virtual display test:** a separate test Activity creates an app-owned virtual display at 1280×720, hosts a single WebView inside a Presentation attached to that display, and sends the virtual display output to a TextureView preview on the phone.
+
+The virtual display test deliberately does not include touch forwarding, OpenGL fan-out, or MP4 recording yet. Its only acceptance test is whether the Presentation-hosted WebView renders into the preview on a real Android 9 device.
 
 ## Compatibility target
 
@@ -18,30 +17,37 @@ This is an isolated native Android experiment. It does not replace or modify the
 - Target SDK: 32 for this initial compatibility experiment.
 - WebView uses the installed Android System WebView / Chromium implementation.
 
-## Important limitations to validate
+## Next engineering stages
 
-1. MediaProjection captures the device display and scales it to the requested virtual-display output size. The MP4 dimensions can be 1280×720 or 1920×1080, but this does **not** prove that the webpage itself was rendered natively at those dimensions. Image detail may be limited by the phone's display and source rendering.
-2. The app currently hides its controls during recording. Android Back stops the recording. A persistent stop notification / foreground service is not implemented.
-3. Recording is intended for use while the Snapshots browser remains in the foreground. Leaving the app can cause other screen content to be captured; this must be prevented or handled before release.
-4. Full-page WebView capture is experimental and needs testing on long pages, fixed elements, lazy-loaded images, cross-origin frames, and memory-constrained devices.
-5. WebView does not share Chrome's cookies, tabs, extensions, or login session. It is a separate browser context.
-6. The app is a proof of concept, not a production-ready browser. Download handling, popups, permissions, file uploads, safe browsing, URL allow/deny policy, privacy indicators, session persistence, and storage/export UX remain to be implemented.
-7. No APK is considered verified until the Android build and runtime tests succeed on a real Android 9 device.
+1. Verify virtual-display + Presentation + WebView rendering on the Tecno Camon 12.
+2. If that passes, add a single SurfaceTexture/OpenGL pipeline to feed both the phone preview and an encoder input surface.
+3. Add input forwarding from the preview to the one WebView on the Presentation, including scrolling, taps, text entry, and keyboard behavior.
+4. Add continuous H.264 MP4 encoding from the independent virtual-display render, then test output resolution, frame pacing, audio policy, and resource use.
+5. Only after these tests, replace the old MediaProjection recording path.
+
+## Known limitations
+
+- The virtual-display architecture is not yet verified on the user's physical phone.
+- The existing MediaProjection recorder captures the phone display and can therefore not meet the independent-render requirement.
+- The test Activity currently demonstrates display output only; it is not yet an interactive browser.
+- Full-page PNG capture in the browser POC is experimental and may fail on long pages, lazy-loaded images, fixed elements, or cross-origin frames.
+- WebView does not share Chrome's cookies, tabs, extensions, or login session.
+- This is not a production-ready browser. Downloads, popups, permissions, file uploads, safe browsing, URL policies, session persistence, and storage/export UX remain unimplemented.
 
 ## Build
 
-The GitHub Actions workflow builds a debug APK. The first successful CI run will publish it as a workflow artifact. This repository does not yet contain a Gradle wrapper; CI installs Gradle.
+The GitHub Actions workflow builds a debug APK on pushes to `android-capture-poc`. A successful CI build proves compilation and packaging only; it does not prove runtime behavior on Android 9.
 
-## Capture architecture
+## Architecture under test
 
-The current video path is:
+`Presentation-hosted WebView → app-owned virtual display → SurfaceTexture → TextureView preview`
 
-`WebView displayed in the Snapshots Activity → Android MediaProjection virtual display → MediaRecorder surface → H.264 MP4`
+The next target is to route the same rendered frames through OpenGL to both the live preview and a continuous video encoder. No screenshot-frame assembly will be used for video.
 
-Android's virtual display accepts explicit width and height. This controls the encoded output dimensions, but it does not by itself create an independent high-resolution webpage renderer. That distinction is a core acceptance test, not something this prototype claims to have solved.
+## Android references
 
-## Official Android references
-
+- DisplayManager: https://developer.android.com/reference/android/hardware/display/DisplayManager
+- Presentation: https://developer.android.com/reference/android/app/Presentation
+- SurfaceTexture: https://developer.android.com/reference/android/graphics/SurfaceTexture
 - WebView: https://developer.android.com/develop/ui/views/layout/webapps/webview
-- MediaProjection: https://developer.android.com/reference/android/media/projection/MediaProjection
 - MediaCodec: https://developer.android.com/reference/android/media/MediaCodec
