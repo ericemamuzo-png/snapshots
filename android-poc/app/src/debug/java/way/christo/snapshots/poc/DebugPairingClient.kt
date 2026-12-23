@@ -22,7 +22,8 @@ internal class DebugPairingClient {
     data class PairedDevice(
         val deviceId: String,
         val deviceToken: String,
-        val websocketUrl: String
+        val websocketUrl: String,
+        val expiresAt: Long
     )
 
     fun exchange(
@@ -80,6 +81,7 @@ internal class DebugPairingClient {
                         val deviceId = json.optString("device_id")
                         val token = json.optString("device_token")
                         val socketUrl = json.optString("websocket_url")
+                        val expiresAt = json.optLong("expires_at", 0L)
                         val socket = URI(socketUrl)
                         val basePort = if (base.port == -1) 443 else base.port
                         val socketPort = if (socket.port == -1) 443 else socket.port
@@ -88,11 +90,13 @@ internal class DebugPairingClient {
                             socket.scheme != "wss" || socket.host != base.host ||
                             socketPort != basePort || socket.userInfo != null ||
                             socket.query != null || socket.fragment != null ||
-                            socket.path != "/v1/device/socket/$deviceId"
+                            socket.path != "/v1/device/socket/$deviceId" ||
+                            expiresAt <= System.currentTimeMillis() ||
+                            expiresAt > System.currentTimeMillis() + 13 * 60 * 60 * 1000L
                         ) {
                             throw IllegalStateException("The pairing service returned invalid device details.")
                         }
-                        Result.success(PairedDevice(deviceId, token, socketUrl))
+                        Result.success(PairedDevice(deviceId, token, socketUrl, expiresAt))
                     }
                 } catch (error: Exception) {
                     Result.failure(error)
