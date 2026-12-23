@@ -53,7 +53,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api-level: [28, 35]
+        # Representative versions across the supported Android range:
+        # Android 9, 11, 13 and 15.
+        api-level: [28, 30, 33, 35]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
