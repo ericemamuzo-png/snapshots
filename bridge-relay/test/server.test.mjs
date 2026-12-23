@@ -54,7 +54,7 @@ test("authenticated relay forwards allow-listed commands and matches response ID
   const exchanged = await post(f.base, "/v1/pairings/exchange", { code: pairing_code });
   const device = await exchanged.json();
 
-  const ws = new WebSocket(device.websocket_url.replace("wss://", "ws://"), {
+  const ws = new WebSocket(("ws://" + new URL(f.base).host + device.websocket_path), {
     headers: { authorization: "Bearer " + device.device_token }
   });
   await new Promise((resolve, reject) => {
@@ -94,14 +94,15 @@ test("revocation closes the device connection and invalidates its token", async 
   const { pairing_code } = await created.json();
   const exchanged = await post(f.base, "/v1/pairings/exchange", { code: pairing_code });
   const device = await exchanged.json();
-  const ws = new WebSocket(device.websocket_url.replace("wss://", "ws://"), {
+  const ws = new WebSocket(("ws://" + new URL(f.base).host + device.websocket_path), {
     headers: { authorization: "Bearer " + device.device_token }
   });
   await new Promise((resolve, reject) => { ws.once("open", resolve); ws.once("error", reject); });
+  const closed = new Promise((resolve) => ws.once("close", resolve));
   const revoked = await post(f.base, "/v1/devices/" + device.device_id + "/revoke", {}, auth);
   assert.equal(revoked.status, 200);
-  await new Promise((resolve) => ws.once("close", resolve));
-  const reconnect = new WebSocket(device.websocket_url.replace("wss://", "ws://"), {
+  await closed;
+  const reconnect = new WebSocket(("ws://" + new URL(f.base).host + device.websocket_path), {
     headers: { authorization: "Bearer " + device.device_token }
   });
   const rejected = await new Promise((resolve) => {
