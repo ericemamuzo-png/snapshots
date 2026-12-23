@@ -246,6 +246,7 @@ async function runRecording(){
  if(!$('url').value){$('recordStatus').textContent='Enter a website URL first.';$('url').focus();return;}
  btn.disabled=true;btn.textContent='Preparing…';$('recordStatus').textContent='Preparing recording: checking browser, capture and video output…';$('videoPreview').style.display='none';
  let ws,canvas,context,stream,recorder,encoderOutput,videoSource,mediaLibrary;
+ let browserPrepared=false,encoderPrepared=false;
  try{
   const width=Number($('width').value),height=Number($('height').value),scale=Number($('scale').value),duration=Number($('recordDuration').value),scrollSpeed=Number($('scrollSpeed').value);
   const endpoint=new URL('/api/record-stream',location.href);endpoint.protocol=location.protocol==='https:'?'wss:':'ws:';
@@ -365,11 +366,13 @@ async function runRecording(){
     $('recordStatus').textContent='Preparing recording: browser, capture and video output are being initialized…';
     encoderReady=initializeEncoder();
     encoderReady.then(()=>{
+     encoderPrepared=true;
      if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'client-ready'}));
-     $('recordStatus').textContent='Video output ready. Waiting for browser preparation to finish…';
+     $('recordStatus').textContent=browserPrepared?'All systems ready. Starting recording…':'Video output ready. Waiting for browser preparation to finish…';
     }).catch(finishError);
    }else if(message.type==='browser-ready'){
-    $('recordStatus').textContent='Browser ready. Verifying capture and video output…';
+    browserPrepared=true;
+    $('recordStatus').textContent=encoderPrepared?'All systems ready. Starting recording…':'Browser ready. Initializing capture and video output…';
    }else if(message.type==='recording'){
     if(recorder&&recorder.state==='inactive')recorder.start(100);
     btn.textContent='Recording…';
@@ -567,6 +570,7 @@ export default {
         let resolveClientReady;
         const clientReady=new Promise(resolve=>{resolveClientReady=resolve;});
         let clientPaused=false;
+        server.addEventListener("close",()=>resolveClientReady?.());
         server.addEventListener("message",event=>{
           try {
             const message=JSON.parse(String(event.data));
