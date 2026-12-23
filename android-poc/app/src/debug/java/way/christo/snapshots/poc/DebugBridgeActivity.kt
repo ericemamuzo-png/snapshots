@@ -22,10 +22,9 @@ internal class DebugBridgeActivity : Activity(), DebugBridgeTransport.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        session = DebugBridgeSession(
-            DebugCommandRouter(DebugMainActivityHandler { DebugBridgeApplication.currentMainActivity() }),
-            this
-        )
+        val app = application as DebugBridgeApplication
+        session = app.session
+        app.setBridgeUiListener(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
@@ -93,6 +92,11 @@ internal class DebugBridgeActivity : Activity(), DebugBridgeTransport.Listener {
             setTextColor(0xFF888888.toInt())
         })
         setContentView(root)
+        if (session.currentState() == DebugBridgeTransport.State.CONNECTED) {
+            pairButton.isEnabled = false
+            stateText.text = "Connected · remote testing enabled"
+            deviceText.text = "Device ID: ${session.pairedDeviceId() ?: "paired"}"
+        }
     }
 
     private fun pairDevice() {
@@ -120,17 +124,21 @@ internal class DebugBridgeActivity : Activity(), DebugBridgeTransport.Listener {
                 DebugBridgeTransport.State.CONNECTING -> "Connecting securely…"
                 DebugBridgeTransport.State.CONNECTED -> "Connected · remote testing enabled"
             }
+            if (state == DebugBridgeTransport.State.CONNECTED) {
+                pairButton.isEnabled = false
+                finish()
+            }
             if (state == DebugBridgeTransport.State.DISCONNECTED) pairButton.isEnabled = true
         }
     }
 
     override fun onBackPressed() {
-        session.disconnect()
+        if (session.currentState() != DebugBridgeTransport.State.CONNECTED) session.disconnect()
         super.onBackPressed()
     }
 
     override fun onDestroy() {
-        session.disconnect()
+        (application as DebugBridgeApplication).setBridgeUiListener(null)
         super.onDestroy()
     }
 }
