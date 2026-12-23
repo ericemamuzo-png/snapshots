@@ -53,8 +53,8 @@ test("MCP initializes and exposes only the three bridge tools", async (t) => {
       }
     })
   });
-  assert.equal(initialize.status, 200);
   const initText = await initialize.text();
+  assert.equal(initialize.status, 200, initText);
   assert.match(initText, /protocolVersion/);
 
   const listed = await fetch(f.base + "/mcp", {
@@ -62,8 +62,8 @@ test("MCP initializes and exposes only the three bridge tools", async (t) => {
     headers,
     body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })
   });
-  assert.equal(listed.status, 200);
   const toolsText = await listed.text();
+  assert.equal(listed.status, 200, toolsText);
   assert.match(toolsText, /create_pairing_code/);
   assert.match(toolsText, /run_snapshots_command/);
   assert.match(toolsText, /revoke_snapshots_device/);
