@@ -105,6 +105,7 @@ internal class DebugMainActivityHandler(
                 JSONObject().put("scroll_y", webView.scrollY)
             }
             "capture.viewport" -> {
+                if (webView.url.isNullOrBlank()) throw IllegalStateException("Open a webpage before taking a snapshot.")
                 invoke(activity, "saveViewportSnapshot")
                 val directory = invoke(activity, "outputDirectory", String::class.java, "image") as File
                 val latest = directory.listFiles()?.filter { it.extension.equals("png", true) }?.maxByOrNull { it.lastModified() }
@@ -113,11 +114,13 @@ internal class DebugMainActivityHandler(
                     .put("bytes", latest?.length() ?: 0L)
             }
             "capture.list" -> {
-                val directory = invoke(activity, "outputDirectory", String::class.java, "image") as File
-                val files = (directory.listFiles()?.filter { it.isFile } ?: emptyList())
+                val imageDirectory = invoke(activity, "outputDirectory", String::class.java, "image") as File
+                val videoDirectory = invoke(activity, "outputDirectory", String::class.java, "video") as File
+                val files = ((imageDirectory.listFiles()?.filter { it.isFile } ?: emptyList()) +
+                    (videoDirectory.listFiles()?.filter { it.isFile } ?: emptyList()))
                     .sortedByDescending { it.lastModified() }.take(100)
                 val items = JSONArray()
-                files.forEach { items.put(JSONObject().put("name", it.name).put("bytes", it.length())) }
+                files.forEach { items.put(JSONObject().put("name", it.name).put("kind", if (it.extension.equals("mp4", true)) "video" else "image").put("bytes", it.length())) }
                 JSONObject().put("items", items).put("count", files.size)
             }
             "gallery.open" -> { invoke(activity, "showCaptureLibrary"); JSONObject().put("page", "captures") }
