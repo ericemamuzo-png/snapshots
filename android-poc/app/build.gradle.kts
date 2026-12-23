@@ -10,7 +10,18 @@ android {
     sourceSets {
         getByName("main") {
             assets.srcDir("../../public/brand")
+            res.srcDir(layout.buildDirectory.dir("generated/snapshots-res"))
         }
+    }
+
+    tasks.register<Copy>("generateSnapshotsLauncherIcon") {
+        from("../../public/brand/snapshots-icon-512.png")
+        into(layout.buildDirectory.dir("generated/snapshots-res/drawable-nodpi"))
+        rename { "snapshots_icon.png" }
+    }
+
+    tasks.named("preBuild").configure {
+        dependsOn("generateSnapshotsLauncherIcon")
     }
 
     defaultConfig {
