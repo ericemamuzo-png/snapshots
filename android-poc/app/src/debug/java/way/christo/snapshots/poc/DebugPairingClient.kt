@@ -69,6 +69,9 @@ internal class DebugPairingClient {
             override fun onResponse(call: Call, response: Response) {
                 val result = try {
                     response.use {
+                        if ((it.body?.contentLength() ?: -1L) > MAX_RESPONSE_CHARS) {
+                            throw IllegalStateException("The pairing response is too large.")
+                        }
                         val text = it.body?.string().orEmpty()
                         if (!it.isSuccessful || text.length > MAX_RESPONSE_CHARS) {
                             throw IllegalStateException("Pairing was rejected or the response was invalid.")
@@ -85,7 +88,7 @@ internal class DebugPairingClient {
                             socket.scheme != "wss" || socket.host != base.host ||
                             socketPort != basePort || socket.userInfo != null ||
                             socket.query != null || socket.fragment != null ||
-                            !socket.path.startsWith("/v1/device/socket/")
+                            socket.path != "/v1/device/socket/$deviceId"
                         ) {
                             throw IllegalStateException("The pairing service returned invalid device details.")
                         }
