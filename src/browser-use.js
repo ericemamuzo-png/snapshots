@@ -313,11 +313,9 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
           const scrollsPerSecond = 30;
           const scrollIntervalMs = 1000 / scrollsPerSecond;
           const scrollStartedAt = performance.now();
-          let stableBottomChecks = 0;
+          let stableBottomChecks = 0, scrollTimedOut = false;
           while (stableBottomChecks < 4) {
-            if (performance.now() - scrollStartedAt > 180000) {
-              throw new Error("Automatic scrolling stopped after the two-minute safety limit.");
-            }
+            if (performance.now() - scrollStartedAt > 180000) { scrollTimedOut = true; break; }
             const maxNow = Math.max(0, el.scrollHeight - el.clientHeight);
             const currentTop = getTop(el);
             if (currentTop < maxNow - 1) {
@@ -336,13 +334,14 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
           await new Promise(resolve => setTimeout(resolve, 150));
           restore(el, savedEl); restore(html, savedHtml);
           if (body && savedBody) restore(body, savedBody);
+          if (scrollTimedOut) throw new Error("Automatic scrolling stopped after the two-minute safety limit.");
           const endTop = getTop(el);
           return { ok: endTop > startTop + 2, element: describe(el), startTop, endTop, maxScroll: finalMax, moved: endTop - startTop };
         })()`,
         awaitPromise: true,
         returnByValue: true,
         userGesture: true
-      }, durationMs + 10000);
+      }, autoScroll ? 190000 : durationMs + 10000);
       const result = scrollResult.result?.value || scrollResult.result?.result?.value || {};
       if (!result.ok) throw new Error("Automatic scrolling could not move the page. " + String(result.reason || "No scroll progress was recorded."));
       scrollCompleted = true;
