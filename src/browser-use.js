@@ -241,22 +241,26 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
     if (autoScroll) {
       const targetResult = await connection.send("Runtime.evaluate", {
         expression: `(() => {
-          const html = document.documentElement, body = document.body;
-          const root = document.scrollingElement || html, candidates = [];
-          const add = el => {
-            if (!el || candidates.some(item => item.el === el)) return;
+          const html = document.documentElement;
+          const root = document.scrollingElement || html;
+          const rootMax = Math.max(0, root.scrollHeight - root.clientHeight);
+          if (rootMax > 1) {
+            window.__snapshotsAutoScrollTarget = root;
+            return {ok:true, target:"document"};
+          }
+          const candidates = [];
+          for (const el of document.querySelectorAll("*")) {
+            if (!/(auto|scroll|overlay)/.test(getComputedStyle(el).overflowY)) continue;
             const rect = el.getBoundingClientRect();
             const max = Math.max(0, el.scrollHeight - el.clientHeight);
             const h = Math.max(0, Math.min(rect.bottom, innerHeight) - Math.max(rect.top, 0));
             const w = Math.max(0, Math.min(rect.right, innerWidth) - Math.max(rect.left, 0));
-            if (max > 1 && h > 20 && w > 20) candidates.push({el,max,area:h*w,isRoot:el===root||el===html||el===body});
-          };
-          add(root); add(html); add(body);
-          for (const el of document.querySelectorAll("*")) if (/(auto|scroll|overlay)/.test(getComputedStyle(el).overflowY)) add(el);
-          candidates.sort((a,b)=>(b.max*Math.sqrt(b.area)*(b.isRoot?1.15:1))-(a.max*Math.sqrt(a.area)*(a.isRoot?1.15:1)));
+            if (max > 1 && h > 20 && w > 20) candidates.push({el,max,area:h*w});
+          }
+          candidates.sort((a,b)=>(b.max*Math.sqrt(b.area))-(a.max*Math.sqrt(a.area)));
           if (!candidates.length) return {ok:false,reason:"No visible scrollable element has remaining content."};
           window.__snapshotsAutoScrollTarget=candidates[0].el;
-          return {ok:true};
+          return {ok:true, target:"nested"};
         })()`,
         returnByValue: true,
         userGesture: true,
@@ -289,12 +293,15 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
           const isRoot=el===root||el===html||el===body;
           const getTop=()=>isRoot?(window.scrollY||root.scrollTop||0):el.scrollTop;
           const setTop=value=>{if(isRoot)window.scrollTo(0,value);else el.scrollTop=value;};
-          const save=node=>({value:node.style.getPropertyValue("scroll-behavior"),priority:node.style.getPropertyPriority("scroll-behavior")});
-          const restore=(node,saved)=>saved.value?node.style.setProperty("scroll-behavior",saved.value,saved.priority):node.style.removeProperty("scroll-behavior");
+          const properties=["scroll-behavior","scroll-snap-type","overflow-anchor"];
+          const save=node=>Object.fromEntries(properties.map(name=>[name,{value:node.style.getPropertyValue(name),priority:node.style.getPropertyPriority(name)}]));
+          const restore=(node,saved)=>{for(const name of properties){const item=saved[name];item.value?node.style.setProperty(name,item.value,item.priority):node.style.removeProperty(name);}};
           const savedEl=save(el),savedHtml=save(html),savedBody=body?save(body):null;
-          el.style.setProperty("scroll-behavior","auto","important");
-          html.style.setProperty("scroll-behavior","auto","important");
-          body?.style.setProperty("scroll-behavior","auto","important");
+          for(const node of [el,html,body].filter(Boolean)){
+            node.style.setProperty("scroll-behavior","auto","important");
+            node.style.setProperty("scroll-snap-type","none","important");
+            node.style.setProperty("overflow-anchor","none","important");
+          }
           const stepPx=0.1, incrementsPerSecond=${scrollSpeed};
           const startedAt=performance.now(); let totalIncrements=0,stableBottomFrames=0,timedOut=false;
           try {
@@ -305,13 +312,9 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
               const dueIncrements=Math.floor((now-startedAt)*incrementsPerSecond/1000);
               const increments=Math.max(0,dueIncrements-totalIncrements);
               if(increments>0){
-                let top=getTop();
-                for(let n=0;n<increments;n++){
-                  const max=Math.max(0,el.scrollHeight-el.clientHeight);
-                  if(top>=max) break;
-                  top=Math.min(max,top+stepPx);
-                  setTop(top);
-                }
+                const max=Math.max(0,el.scrollHeight-el.clientHeight);
+                const nextTop=Math.min(max,getTop()+increments*stepPx);
+                setTop(nextTop);
                 totalIncrements=dueIncrements;
               }
               const currentMax=Math.max(0,el.scrollHeight-el.clientHeight);
