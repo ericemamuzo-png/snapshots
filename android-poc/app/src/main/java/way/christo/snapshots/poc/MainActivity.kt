@@ -75,7 +75,9 @@ class MainActivity : Activity() {
         window.statusBarColor = Color.WHITE
         window.navigationBarColor = Color.WHITE
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-        darkTheme = getSharedPreferences("snapshots", MODE_PRIVATE).getString("theme", "light") == "dark"
+        val savedTheme = getSharedPreferences("snapshots", MODE_PRIVATE).getString("theme", "system") ?: "system"
+        val systemIsDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        darkTheme = when (savedTheme) { "dark" -> true; "light" -> false; else -> systemIsDark }
         buildInterface()
         showHome()
     }
@@ -156,9 +158,9 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, 6)
         }
-        navigationRow.addView(appButton("Back") { if (webView.canGoBack()) webView.goBack() else toast("No previous webpage.") },
+        navigationRow.addView(appButton("Back") { if (webView.canGoBack()) { webView.goBack(); recordingWebView?.goBack() } else toast("No previous webpage.") },
             LinearLayout.LayoutParams(0, 42, 1f).apply { rightMargin = 4 })
-        navigationRow.addView(appButton("Forward") { if (webView.canGoForward()) webView.goForward() else toast("No next webpage.") },
+        navigationRow.addView(appButton("Forward") { if (webView.canGoForward()) { webView.goForward(); recordingWebView?.goForward() } else toast("No next webpage.") },
             LinearLayout.LayoutParams(0, 42, 1f).apply { leftMargin = 4; rightMargin = 4 })
         navigationRow.addView(appButton("Reload") { webView.reload(); recordingWebView?.reload() },
             LinearLayout.LayoutParams(0, 42, 1f).apply { leftMargin = 4 })
@@ -358,7 +360,7 @@ class MainActivity : Activity() {
         if (params != null) webView.layoutParams = params
         applyViewportLayout()
         status.text = "$displayMode website mode"
-        if (reload && !currentUrl.isNullOrBlank()) webView.reload()
+        if (reload && !currentUrl.isNullOrBlank()) { webView.reload(); recordingWebView?.reload() }
     }
 
     private fun applyViewportLayout() {
@@ -1108,11 +1110,15 @@ class MainActivity : Activity() {
         val p = infoPage("Settings")
         p.addView(textLine("Appearance", 17f, true))
         p.addView(textLine("Choose the theme used throughout Snapshots.", 14f).apply { setTextColor(secondaryText()) })
-        p.addView(appButton("Change theme  ·  " + if (darkTheme) "Dark" else "Light") {
+        val themePreference = getSharedPreferences("snapshots", MODE_PRIVATE).getString("theme", "system") ?: "system"
+        val themeLabel = when (themePreference) { "dark" -> "Dark"; "light" -> "Light"; else -> "System default" }
+        p.addView(appButton("Change theme  ·  " + themeLabel) {
             val opts = arrayOf("Light", "Dark", "System default")
             AlertDialog.Builder(this).setTitle("Appearance").setItems(opts) { _, which ->
-                darkTheme = when (which) { 1 -> true; 2 -> (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES; else -> false }
-                getSharedPreferences("snapshots", MODE_PRIVATE).edit().putString("theme", if (darkTheme) "dark" else "light").apply()
+                val selected = when (which) { 1 -> "dark"; 2 -> "system"; else -> "light" }
+                getSharedPreferences("snapshots", MODE_PRIVATE).edit().putString("theme", selected).apply()
+                val systemDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+                darkTheme = when (selected) { "dark" -> true; "light" -> false; else -> systemDark }
                 showSettings()
             }.show()
         }, LinearLayout.LayoutParams(-1, 52))
