@@ -8,10 +8,8 @@ import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.Bundle
-import android.view.Gravity
 import android.view.Surface
 import android.view.TextureView
-import android.view.View
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -128,15 +126,15 @@ class VirtualDisplayTestActivity : Activity(), TextureView.SurfaceTextureListene
     }
 
     private class WebViewPresentation(
-        context: Context,
+        private val hostContext: Context,
         display: android.view.Display,
         private val report: (String) -> Unit
-    ) : Presentation(context, display) {
+    ) : Presentation(hostContext, display) {
         private var browser: WebView? = null
 
         override fun onCreate(savedInstanceState: Bundle?) {
             super.onCreate(savedInstanceState)
-            val web = WebView(context).apply {
+            val web = WebView(hostContext).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.loadsImagesAutomatically = true
