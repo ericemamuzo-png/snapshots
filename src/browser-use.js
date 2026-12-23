@@ -215,7 +215,7 @@ export async function captureBrowserUseStandalone(env, url, width, height, scale
   }
 }
 
-export async function streamBrowserUseRecording(env, sessionId, targetId, width, height, scale, duration, autoScroll, onFrame) {
+export async function streamBrowserUseRecording(env, sessionId, targetId, width, height, scale, duration, autoScroll, scrollSpeed, onFrame) {
   let connection;
   let frameDelivery=Promise.resolve();
   try {
@@ -306,25 +306,36 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
           html.style.setProperty("scroll-behavior", "auto", "important");
           body?.style.setProperty("scroll-behavior", "auto", "important");
 
-          const scrollStepPx = 12;
-          const scrollsPerSecond = 30;
-          const scrollIntervalMs = 1000 / scrollsPerSecond;
-          const scrollStartedAt = performance.now();
+          const scrollStepPx = 2;
+          const scrollStepsPerSecond = ${scrollSpeed};
           let stableBottomChecks = 0, scrollTimedOut = false;
+          let lastFrameAt = performance.now(), stepAccumulator = 0;
+          const scrollStartedAt = lastFrameAt;
           while (stableBottomChecks < 4) {
             if (performance.now() - scrollStartedAt > 180000) { scrollTimedOut = true; break; }
-            const maxNow = Math.max(0, el.scrollHeight - el.clientHeight);
-            const currentTop = getTop(el);
-            if (currentTop < maxNow - 1) {
-              setTop(el, Math.min(maxNow, currentTop + scrollStepPx));
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            const frameAt = performance.now();
+            stepAccumulator += (frameAt - lastFrameAt) * scrollStepsPerSecond / 1000;
+            lastFrameAt = frameAt;
+            const stepsDue = Math.floor(stepAccumulator);
+            if (stepsDue > 0) {
+              stepAccumulator -= stepsDue;
+              let currentTop = getTop(el);
+              for (let step = 0; step < stepsDue; step++) {
+                const maxNow = Math.max(0, el.scrollHeight - el.clientHeight);
+                if (currentTop >= maxNow - 1) break;
+                currentTop = Math.min(maxNow, currentTop + scrollStepPx);
+                setTop(el, currentTop);
+              }
               stableBottomChecks = 0;
             } else {
-              await new Promise(resolve => setTimeout(resolve, 120));
-              const refreshedMax = Math.max(0, el.scrollHeight - el.clientHeight);
-              if (refreshedMax <= getTop(el) + 1) stableBottomChecks++;
-              else stableBottomChecks = 0;
+              const maxNow = Math.max(0, el.scrollHeight - el.clientHeight);
+              if (getTop(el) >= maxNow - 1) {
+                const refreshedMax = Math.max(0, el.scrollHeight - el.clientHeight);
+                if (refreshedMax <= getTop(el) + 1) stableBottomChecks++;
+                else stableBottomChecks = 0;
+              } else stableBottomChecks = 0;
             }
-            await new Promise(resolve => setTimeout(resolve, scrollIntervalMs));
           }
           const finalMax = Math.max(0, el.scrollHeight - el.clientHeight);
           setTop(el, finalMax);
