@@ -10,7 +10,7 @@ The native Android proof of concept is in `android-poc/`.
 
 - Android minimum SDK: 28 (Android 9)
 - Native WebView browser
-- Mobile, Tablet and Desktop display-mode controls
+- Mobile and Desktop display-mode controls
 - Visible-area and segmented full-page webpage snapshots
 - Webpage-only MP4 recording through a private app-owned virtual display
 - In-app capture library
@@ -18,7 +18,7 @@ The native Android proof of concept is in `android-poc/`.
 - Light and dark appearance options
 - FAQ, About, Settings and Support sections
 
-The private recording display and touch forwarding are implemented but still require physical-device validation. Tablet/desktop viewport accuracy and long-page capture behavior also need target-device checks before the APK is considered production-ready.
+The private recording display and touch forwarding are implemented but still require physical-device validation. Desktop viewport accuracy and long-page capture behavior also need target-device checks before the APK is considered production-ready.
 
 ## Build
 
