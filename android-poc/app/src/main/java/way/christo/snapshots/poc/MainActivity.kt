@@ -1140,7 +1140,8 @@ class MainActivity : Activity() {
                 "What is Snapshots?" to "A browser and website-capture app by Christo Way.",
                 "Can I capture a full webpage?" to "Choose Snap, then Full webpage. This feature is experimental and may not work on every long or dynamically loaded page.",
                 "Can I choose Mobile, Tablet and Desktop?" to "Yes. Choose a mode in the browser. Rendering accuracy is still being tested.",
-                "Where are my captures saved?" to "Open Captures from the browser toolbar to view saved images and MP4 videos."
+                "Where are my captures saved?" to "Open Captures from the browser toolbar to view saved images and MP4 videos.",
+                "Does recording capture my phone screen?" to "No. Snapshots records a webpage inside a private app-owned display. Phone controls, notifications and system UI are not mirrored."
             )
             "About" -> listOf("About Snapshots" to "Snapshots is a website browser and capture tool developed by Christo Way. It brings webpage browsing, snapshots and video recordings into one focused Android app. This Android build is an early proof of concept.")
             else -> listOf("Snapshots Support" to "Support contact details will be published before the public release. For now, consult the FAQ and include your Android version and steps to reproduce when reporting an issue.")
@@ -1175,7 +1176,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (recording) cleanupRecording()
+        if (recording) stopRecording() else if (recorder != null || virtualDisplay != null) cleanupRecording()
         if (::webView.isInitialized) webView.destroy()
         super.onDestroy()
     }
