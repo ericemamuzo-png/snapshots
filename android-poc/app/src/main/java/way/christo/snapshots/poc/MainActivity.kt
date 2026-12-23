@@ -826,11 +826,17 @@ class MainActivity : Activity() {
             mediaRecorder.prepare()
 
             val displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+            val cssViewportWidth = when (displayMode) {
+                "Tablet" -> 1024
+                "Desktop" -> 1920
+                else -> (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt().coerceAtLeast(320)
+            }
+            val recordingDensityDpi = (chosenWidth * 160f / cssViewportWidth + 0.5f).toInt().coerceIn(72, 640)
             virtualDisplay = displayManager.createVirtualDisplay(
                 "Snapshots-Webpage-Recording",
                 chosenWidth,
                 chosenHeight,
-                160,
+                recordingDensityDpi,
                 mediaRecorder.surface,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
             ) ?: throw IllegalStateException("Android could not create the private recording display.")
