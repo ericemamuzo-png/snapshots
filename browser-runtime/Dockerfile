@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 COPY package.json ./
-RUN npm install --omit=dev && npx playwright install chromium
+RUN npm install --omit=dev && npx playwright install --with-deps chromium
 COPY server.js ./
 
 RUN mkdir -p /tmp/snapshots-sessions && chown -R node:node /app /tmp/snapshots-sessions
