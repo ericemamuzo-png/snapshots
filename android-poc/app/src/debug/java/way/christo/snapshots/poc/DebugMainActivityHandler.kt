@@ -16,7 +16,8 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** Executes only the small set of UI actions explicitly enabled in the router. */
 internal class DebugMainActivityHandler(
-    private val activityProvider: () -> MainActivity?
+    private val activityProvider: () -> MainActivity?,
+    private val artifactUploader: (File) -> JSONObject
 ) : DebugCommandRouter.Handler {
     override fun execute(command: String, args: JSONObject): JSONObject {
         val activity = activityProvider() ?: throw IllegalStateException("Snapshots browser activity is not available.")
@@ -34,7 +35,15 @@ internal class DebugMainActivityHandler(
         }
         if (!latch.await(8, TimeUnit.SECONDS)) throw IllegalStateException("The app did not respond to the test command in time.")
         failure.get()?.let { throw it }
-        return result.get() ?: JSONObject()
+        val output = result.get() ?: JSONObject()
+        if (command == "capture.viewport") {
+            val localPath = output.optString("local_path")
+            if (localPath.isBlank()) throw IllegalStateException("The snapshot was not saved.")
+            val artifact = artifactUploader(File(localPath))
+            output.remove("local_path")
+            output.put("artifact", artifact)
+        }
+        return output
     }
 
     private fun executeOnMain(activity: MainActivity, command: String, args: JSONObject): JSONObject {
@@ -109,9 +118,11 @@ internal class DebugMainActivityHandler(
                 invoke(activity, "saveViewportSnapshot")
                 val directory = invoke(activity, "outputDirectory", String::class.java, "image") as File
                 val latest = directory.listFiles()?.filter { it.extension.equals("png", true) }?.maxByOrNull { it.lastModified() }
-                JSONObject().put("saved", latest != null)
-                    .put("file_name", latest?.name ?: "")
-                    .put("bytes", latest?.length() ?: 0L)
+                if (latest == null) throw IllegalStateException("The snapshot file was not created.")
+                JSONObject().put("saved", true)
+                    .put("file_name", latest.name)
+                    .put("bytes", latest.length())
+                    .put("local_path", latest.absolutePath)
             }
             "capture.list" -> {
                 val imageDirectory = invoke(activity, "outputDirectory", String::class.java, "image") as File
