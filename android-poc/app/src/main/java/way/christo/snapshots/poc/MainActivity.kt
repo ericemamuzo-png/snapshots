@@ -955,8 +955,10 @@ class MainActivity : Activity() {
                         settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, url: String?) {
-                                enforceDesktopViewport(captureBrowser) {
-                                    status.post { status.text = "Recording webpage · ${chosenWidth} × ${chosenHeight}" }
+                                view?.let { page ->
+                                    enforceDesktopViewport(page) {
+                                        status.post { status.text = "Recording webpage · ${chosenWidth} × ${chosenHeight}" }
+                                    }
                                 }
                             }
                         }
