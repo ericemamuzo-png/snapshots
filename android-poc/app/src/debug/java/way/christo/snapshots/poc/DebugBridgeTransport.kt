@@ -27,6 +27,7 @@ internal class DebugBridgeTransport(
     enum class State { DISCONNECTED, CONNECTING, CONNECTED }
 
     @Volatile private var socket: WebSocket? = null
+    @Volatile private var client: OkHttpClient? = null
     @Volatile private var state: State = State.DISCONNECTED
 
     @Synchronized
@@ -60,6 +61,7 @@ internal class DebugBridgeTransport(
 
         state = State.CONNECTING
         listener.onStateChanged(State.CONNECTING)
+        this.client = client
         socket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 if (socket !== webSocket) {
@@ -108,6 +110,9 @@ internal class DebugBridgeTransport(
         socket = null
         state = State.DISCONNECTED
         active?.close(1000, "Disconnected by user")
+        client?.dispatcher?.executorService?.shutdown()
+        client?.connectionPool?.evictAll()
+        client = null
         listener.onStateChanged(State.DISCONNECTED)
     }
 
@@ -118,6 +123,9 @@ internal class DebugBridgeTransport(
         if (socket === candidate) {
             socket = null
             state = State.DISCONNECTED
+            client?.dispatcher?.executorService?.shutdown()
+            client?.connectionPool?.evictAll()
+            client = null
             listener.onStateChanged(State.DISCONNECTED)
         }
     }
