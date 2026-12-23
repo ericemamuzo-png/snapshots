@@ -491,35 +491,35 @@ class MainActivity : Activity() {
     }
 
     private inner class ZoomableCaptureImage(context: Context) : ImageView(context) {
-        private val imageMatrix = Matrix()
+        private val matrixValue = Matrix()
         private var scaleFactor = 1f
         private var lastX = 0f
         private var lastY = 0f
         private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 scaleFactor = (scaleFactor * detector.scaleFactor).coerceIn(1f, 5f)
-                imageMatrix.postScale(detector.scaleFactor, detector.scaleFactor, detector.focusX, detector.focusY)
-                imageMatrix.getValues(FloatArray(9))
-                this@ZoomableCaptureImage.imageMatrix = imageMatrix
+                matrixValue.postScale(detector.scaleFactor, detector.scaleFactor, detector.focusX, detector.focusY)
+                matrixValue.getValues(FloatArray(9))
+                this@ZoomableCaptureImage.imageMatrix = matrixValue
                 return true
             }
         })
         private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDoubleTap(e: MotionEvent): Boolean {
-                imageMatrix.reset()
+                matrixValue.reset()
                 scaleFactor = 1f
                 this@ZoomableCaptureImage.imageMatrix = imageMatrix
                 return true
             }
         })
-        init { this.imageMatrix = imageMatrix }
+        init { this.imageMatrix = matrixValue }
         override fun onTouchEvent(event: MotionEvent): Boolean {
             scaleDetector.onTouchEvent(event)
             gestures.onTouchEvent(event)
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { lastX = event.x; lastY = event.y }
                 MotionEvent.ACTION_MOVE -> if (!scaleDetector.isInProgress && scaleFactor > 1f) {
-                    imageMatrix.postTranslate(event.x - lastX, event.y - lastY)
+                    matrixValue.postTranslate(event.x - lastX, event.y - lastY)
                     this.imageMatrix = imageMatrix
                     lastX = event.x; lastY = event.y
                 }
@@ -627,11 +627,22 @@ class MainActivity : Activity() {
     }
 
     private fun showSnapOptions() {
-        val options = arrayOf("Visible page area", "Full webpage")
+        val options = arrayOf("Visible webpage area", "Full website · split into screenshots")
         AlertDialog.Builder(this)
-            .setTitle("Choose snapshot type")
-            .setItems(options) { _, which ->
-                if (which == 0) saveViewportSnapshot() else saveFullPageSnapshot()
+            .setTitle("Take a snapshot")
+            .setItems(options) { _, which -> chooseSnapshotResolution(which == 1) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun chooseSnapshotResolution(fullPage: Boolean) {
+        val choices = arrayOf("1280 × 720 (HD)", "1920 × 1080 (Full HD)")
+        AlertDialog.Builder(this)
+            .setTitle("Snapshot output resolution")
+            .setItems(choices) { _, which ->
+                if (which == 0) { chosenWidth = 1280; chosenHeight = 720 }
+                else { chosenWidth = 1920; chosenHeight = 1080 }
+                if (fullPage) saveFullPageSnapshot() else saveViewportSnapshot()
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -649,36 +660,77 @@ class MainActivity : Activity() {
     }
 
     private fun saveViewportSnapshot() {
-        val bitmap = Bitmap.createBitmap(webView.width, webView.height, Bitmap.Config.ARGB_8888)
-        webView.draw(Canvas(bitmap))
+        if (webView.width <= 0 || webView.height <= 0) {
+            toast("Open a webpage before taking a snapshot.")
+            return
+        }
+        val bitmap = Bitmap.createBitmap(chosenWidth, chosenHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.WHITE)
+        val scale = minOf(chosenWidth.toFloat() / webView.width, chosenHeight.toFloat() / webView.height)
+        canvas.save()
+        canvas.translate((chosenWidth - webView.width * scale) / 2f, (chosenHeight - webView.height * scale) / 2f)
+        canvas.scale(scale, scale)
+        webView.draw(canvas)
+        canvas.restore()
         saveBitmap(bitmap)
     }
 
     private fun saveFullPageSnapshot() {
+        if (webView.width <= 0 || webView.height <= 0) {
+            toast("Open a webpage before taking a snapshot.")
+            return
+        }
+        status.text = "Preparing full-page screenshot set…"
         webView.evaluateJavascript(
-            "(function(){return {w:Math.max(document.documentElement.scrollWidth,document.body.scrollWidth),h:Math.max(document.documentElement.scrollHeight,document.body.scrollHeight)}})();"
-        ) { value ->
+            "JSON.stringify({height:Math.max(document.documentElement.scrollHeight,document.body?document.body.scrollHeight:0),width:Math.max(document.documentElement.scrollWidth,document.body?document.body.scrollWidth:0)})"
+        ) { raw ->
             try {
-                val parts = value.replace("\"", "").replace("{", "").replace("}", "").split(",")
-                val width = parts.first { it.trim().startsWith("w:") }.substringAfter(":").toInt()
-                val height = parts.first { it.trim().startsWith("h:") }.substringAfter(":").toInt()
-                val density = resources.displayMetrics.density
-                val pixelWidth = (width * density).toInt().coerceIn(1, 5000)
-                val pixelHeight = (height * density).toInt().coerceIn(1, 12000)
-                val bitmap = Bitmap.createBitmap(pixelWidth, pixelHeight, Bitmap.Config.ARGB_8888)
-                val oldX = webView.scrollX
-                val oldY = webView.scrollY
-                webView.scrollTo(0, 0)
-                webView.measure(
-                    View.MeasureSpec.makeMeasureSpec(pixelWidth, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(pixelHeight, View.MeasureSpec.EXACTLY)
-                )
-                webView.layout(0, 0, pixelWidth, pixelHeight)
-                webView.draw(Canvas(bitmap))
-                webView.scrollTo(oldX, oldY)
-                saveBitmap(bitmap)
-            } catch (_: Exception) {
-                toast("Full-page capture failed on this page. Try visible-area capture.")
+                val json = org.json.JSONObject(raw.trim('"').replace("\\", ""))
+                val cssHeight = json.optInt("height", 0)
+                if (cssHeight <= 0) throw IllegalStateException("Page dimensions unavailable")
+                val totalHeightPx = (cssHeight * resources.displayMetrics.density).toInt().coerceAtLeast(webView.height)
+                val viewportHeightPx = webView.height.coerceAtLeast(1)
+                val count = kotlin.math.ceil(totalHeightPx.toDouble() / viewportHeightPx).toInt().coerceAtLeast(1)
+                val base = "snapshots-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+                val oldScroll = webView.scrollY
+                var index = 0
+
+                fun captureNext() {
+                    if (index >= count) {
+                        webView.scrollTo(0, oldScroll)
+                        status.text = "Saved $count full-page screenshots"
+                        toast("Full-page capture saved as $count images")
+                        return
+                    }
+                    val y = index * viewportHeightPx
+                    webView.scrollTo(0, y)
+                    webView.postDelayed({
+                        try {
+                            val bitmap = Bitmap.createBitmap(chosenWidth, chosenHeight, Bitmap.Config.ARGB_8888)
+                            val canvas = Canvas(bitmap)
+                            canvas.drawColor(Color.WHITE)
+                            val scale = minOf(chosenWidth.toFloat() / webView.width, chosenHeight.toFloat() / webView.height)
+                            canvas.save()
+                            canvas.translate((chosenWidth - webView.width * scale) / 2f, (chosenHeight - webView.height * scale) / 2f)
+                            canvas.scale(scale, scale)
+                            webView.draw(canvas)
+                            canvas.restore()
+                            val file = File(outputDirectory("image"), "$base-part-${(index + 1).toString().padStart(3, '0')}.png")
+                            FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                            bitmap.recycle()
+                            index++
+                            captureNext()
+                        } catch (error: Exception) {
+                            webView.scrollTo(0, oldScroll)
+                            toast("Screenshot sequence stopped: ${error.message}")
+                        }
+                    }, 120)
+                }
+                captureNext()
+            } catch (error: Exception) {
+                status.text = "Full-page capture failed"
+                toast("Could not read the webpage dimensions. Try a visible-area snapshot.")
             }
         }
     }
