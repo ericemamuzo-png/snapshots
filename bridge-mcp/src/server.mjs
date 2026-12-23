@@ -167,6 +167,13 @@ export function createBridgeMcpServer({
     if (req.headers.origin) {
       return sendJson(res, 403, { error: "browser_origin_not_allowed" });
     }
+    const accept = req.headers.accept || "";
+    if (!accept.includes("application/json") || !accept.includes("text/event-stream")) {
+      return sendJson(res, 406, { error: "mcp_accept_header_required" });
+    }
+    if (!(req.headers["content-type"] || "").toLowerCase().startsWith("application/json")) {
+      return sendJson(res, 415, { error: "json_content_type_required" });
+    }
 
     let body;
     try {
