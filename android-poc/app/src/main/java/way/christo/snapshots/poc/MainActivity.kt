@@ -9,6 +9,16 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.os.Environment
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.widget.BaseAdapter
+import android.widget.GridView
+import android.widget.SeekBar
+import android.media.MediaPlayer
+import android.media.PlaybackParams
+import android.media.MediaMetadataRetriever
+import android.graphics.Matrix
+import android.view.ScaleGestureDetector
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -354,62 +364,254 @@ class MainActivity : Activity() {
     }
 
     private fun showCaptureLibrary() {
+        currentPage = "captures"
         val images = outputDirectory("image").listFiles()?.filter { it.isFile && it.extension.equals("png", true) } ?: emptyList()
         val videos = outputDirectory("video").listFiles()?.filter { it.isFile && it.extension.equals("mp4", true) } ?: emptyList()
         val files = (images + videos).sortedByDescending { it.lastModified() }
-        if (files.isEmpty()) {
-            AlertDialog.Builder(this).setTitle("Captures").setMessage("No snapshots or recordings have been saved yet.")
-                .setPositiveButton("OK", null).show()
-            return
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(18, 18, 18, 12)
+            setBackgroundColor(pageBackground())
         }
-        val labels = files.map { file ->
-            val kind = if (file.extension.equals("png", true)) "PHOTO" else "VIDEO"
-            "$kind  •  ${file.name}"
-        }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("Your captures (${files.size})").setItems(labels) { _, which ->
-            val selected = files[which]
-            if (selected.extension.equals("png", true)) openImageCapture(selected) else openVideoCapture(selected)
-        }.setNegativeButton("Close", null).show()
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(appButton("← Back") { if (webView.url.isNullOrBlank()) showHome() else openBrowser() },
+            LinearLayout.LayoutParams(-2, 46))
+        header.addView(textLine("Your captures", 23f, true), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = 14 })
+        root.addView(header)
+        root.addView(textLine("${files.size} saved items", 12f).apply { setTextColor(secondaryText()); setPadding(2, 4, 2, 12) })
+
+        if (files.isEmpty()) {
+            root.addView(textLine("Your gallery is empty", 20f, true))
+            root.addView(textLine("Snapshots and recordings will appear here after you capture a website.", 14f).apply { setTextColor(secondaryText()) })
+        } else {
+            val grid = GridView(this).apply {
+                numColumns = 2
+                horizontalSpacing = (10 * resources.displayMetrics.density).toInt()
+                verticalSpacing = (12 * resources.displayMetrics.density).toInt()
+                stretchMode = GridView.STRETCH_COLUMN_WIDTH
+                clipToPadding = false
+                setPadding(0, 4, 0, 12)
+                adapter = CaptureGridAdapter(files)
+                setOnItemClickListener { _, _, position, _ ->
+                    val selected = files[position]
+                    if (selected.extension.equals("png", true)) openImageCapture(selected) else openVideoCapture(selected)
+                }
+            }
+            root.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        setContentView(root)
+    }
+
+    private inner class CaptureGridAdapter(private val files: List<File>) : BaseAdapter() {
+        override fun getCount() = files.size
+        override fun getItem(position: Int) = files[position]
+        override fun getItemId(position: Int) = files[position].lastModified()
+
+        override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup?): View {
+            val file = files[position]
+            val video = file.extension.equals("mp4", true)
+            val tile = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundedSurface(surfaceColor(), 12, if (darkTheme) 0xFF3D3D3D.toInt() else 0xFFE6E0D5.toInt())
+                clipToOutline = true
+                val density = resources.displayMetrics.density
+                addView(ImageView(this@MainActivity).apply {
+                    tag = "capture-thumb"
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setBackgroundColor(if (darkTheme) 0xFF303030.toInt() else 0xFFECECEC.toInt())
+                }, LinearLayout.LayoutParams(-1, (126 * density).toInt()))
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(10, 7, 10, 9)
+                    tag = "capture-meta"
+                    addView(TextView(this@MainActivity).apply {
+                        tag = "capture-name"
+                        textSize = 12f
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setTextColor(primaryText())
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        tag = "capture-kind"
+                        textSize = 10f
+                        setTextColor(secondaryText())
+                    })
+                }, LinearLayout.LayoutParams(-1, -2))
+            }
+            val thumb = tile.findViewWithTag<ImageView>("capture-thumb")
+            thumb.setImageBitmap(createCaptureThumbnail(file, video))
+            tile.findViewWithTag<TextView>("capture-name").text = file.nameWithoutExtension
+            tile.findViewWithTag<TextView>("capture-kind").text =
+                (if (video) "VIDEO" else "IMAGE") + "  ·  " + android.text.format.DateFormat.format("dd MMM yyyy", file.lastModified())
+            return tile
+        }
+    }
+
+    private fun createCaptureThumbnail(file: File, video: Boolean): Bitmap? {
+        return try {
+            if (video) {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(file.absolutePath)
+                    retriever.getFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?: retriever.getFrameAtTime(0)
+                } finally {
+                    retriever.release()
+                }
+            } else {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > 640 || bounds.outHeight / sample > 640) sample *= 2
+                BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+            }
+        } catch (_: Exception) { null }
     }
 
     private fun openImageCapture(file: File) {
-        val image = ImageView(this).apply {
+        val image = ZoomableCaptureImage(this).apply {
             setBackgroundColor(Color.BLACK)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            adjustViewBounds = true
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.absolutePath, bounds)
-            var sample = 1
-            while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
-            val options = BitmapFactory.Options().apply { inSampleSize = sample.coerceAtLeast(1) }
-            setImageBitmap(BitmapFactory.decodeFile(file.absolutePath, options))
+            scaleType = ImageView.ScaleType.MATRIX
+            setImageBitmap(createCaptureThumbnail(file, false) ?: BitmapFactory.decodeFile(file.absolutePath))
+            contentDescription = file.name
         }
-        val container = FrameLayout(this).apply {
+        val root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(image, FrameLayout.LayoutParams(-1, -1))
         }
-        val dialog = AlertDialog.Builder(this).setTitle(file.name).setView(container)
+        val dialog = AlertDialog.Builder(this).setTitle(file.name).setView(root)
             .setPositiveButton("Close", null).create()
         dialog.show()
-        dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * 0.78f).toInt())
+        dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * 0.82f).toInt())
+    }
+
+    private inner class ZoomableCaptureImage(context: Context) : ImageView(context) {
+        private val imageMatrix = Matrix()
+        private var scaleFactor = 1f
+        private var lastX = 0f
+        private var lastY = 0f
+        private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                scaleFactor = (scaleFactor * detector.scaleFactor).coerceIn(1f, 5f)
+                imageMatrix.postScale(detector.scaleFactor, detector.scaleFactor, detector.focusX, detector.focusY)
+                imageMatrix.getValues(FloatArray(9))
+                this@ZoomableCaptureImage.imageMatrix = imageMatrix
+                return true
+            }
+        })
+        private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                imageMatrix.reset()
+                scaleFactor = 1f
+                this@ZoomableCaptureImage.imageMatrix = imageMatrix
+                return true
+            }
+        })
+        init { this.imageMatrix = imageMatrix }
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            scaleDetector.onTouchEvent(event)
+            gestures.onTouchEvent(event)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { lastX = event.x; lastY = event.y }
+                MotionEvent.ACTION_MOVE -> if (!scaleDetector.isInProgress && scaleFactor > 1f) {
+                    imageMatrix.postTranslate(event.x - lastX, event.y - lastY)
+                    this.imageMatrix = imageMatrix
+                    lastX = event.x; lastY = event.y
+                }
+            }
+            return true
+        }
     }
 
     private fun openVideoCapture(file: File) {
         val player = VideoView(this)
-        val controller = MediaController(this)
-        controller.setAnchorView(player)
-        player.setMediaController(controller)
-        player.setVideoURI(Uri.fromFile(file))
-        val container = FrameLayout(this).apply {
+        val controller = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(14, 10, 14, 14)
             setBackgroundColor(Color.BLACK)
-            addView(player, FrameLayout.LayoutParams(-1, -1))
         }
-        val dialog = AlertDialog.Builder(this).setTitle(file.name).setView(container)
+        val seek = SeekBar(this)
+        val time = TextView(this).apply { setTextColor(Color.WHITE); textSize = 11f }
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        var speedIndex = 1
+        val speeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+        var mediaPlayer: MediaPlayer? = null
+        var playing = true
+        val play = Button(this).apply { text = "Pause"; isAllCaps = false }
+        val speed = Button(this).apply { text = "1.0×"; isAllCaps = false }
+        val back = Button(this).apply { text = "−10s"; isAllCaps = false }
+        val forward = Button(this).apply { text = "+10s"; isAllCaps = false }
+        controls.addView(back, LinearLayout.LayoutParams(0, 48, 1f))
+        controls.addView(play, LinearLayout.LayoutParams(0, 48, 1f))
+        controls.addView(forward, LinearLayout.LayoutParams(0, 48, 1f))
+        controls.addView(speed, LinearLayout.LayoutParams(0, 48, 1f))
+        controller.addView(seek)
+        controller.addView(time)
+        controller.addView(controls)
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.BLACK)
+            addView(player, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(controller, LinearLayout.LayoutParams(-1, -2))
+        }
+        val dialog = AlertDialog.Builder(this).setTitle(file.name).setView(body)
             .setPositiveButton("Close", null).create()
-        dialog.setOnDismissListener { player.stopPlayback() }
+        val updateRunnable = object : Runnable {
+            override fun run() {
+                if (dialog.isShowing && player.isPlaying) {
+                    val pos = player.currentPosition
+                    seek.progress = pos
+                    time.text = "${pos / 60000}:${(pos / 1000 % 60).toString().padStart(2, '0')} / ${player.duration.coerceAtLeast(0) / 60000}:${(player.duration.coerceAtLeast(0) / 1000 % 60).toString().padStart(2, '0')}"
+                    seek.postDelayed(this, 400)
+                }
+            }
+        }
+        play.setOnClickListener {
+            if (player.isPlaying) { player.pause(); playing = false; play.text = "Play" }
+            else { player.start(); playing = true; play.text = "Pause"; seek.post(updateRunnable) }
+        }
+        back.setOnClickListener { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)) }
+        forward.setOnClickListener { player.seekTo((player.currentPosition + 10_000).coerceAtMost(player.duration.coerceAtLeast(0))) }
+        speed.setOnClickListener {
+            speedIndex = (speedIndex + 1) % speeds.size
+            try {
+                mediaPlayer?.let { mp ->
+                    if (android.os.Build.VERSION.SDK_INT >= 23) mp.playbackParams = PlaybackParams().setSpeed(speeds[speedIndex])
+                }
+                speed.text = "${speeds[speedIndex]}×"
+            } catch (_: Exception) { toast("Playback speed is not supported by this video.") }
+        }
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) time.text = "${progress / 60000}:${(progress / 1000 % 60).toString().padStart(2, '0')}"
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+            override fun onStopTrackingTouch(sb: SeekBar?) { player.seekTo(sb?.progress ?: 0) }
+        })
+        val doubleTap = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (e.x < player.width / 2f) player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0))
+                else player.seekTo((player.currentPosition + 10_000).coerceAtMost(player.duration.coerceAtLeast(0)))
+                return true
+            }
+        })
+        player.setOnTouchListener { _, event -> doubleTap.onTouchEvent(event) }
+        player.setVideoURI(Uri.fromFile(file))
+        player.setOnPreparedListener { mp ->
+            mediaPlayer = mp
+            seek.max = player.duration
+            time.text = "0:00 / ${player.duration / 60000}:${(player.duration / 1000 % 60).toString().padStart(2, '0')}"
+            mp.start()
+            seek.post(updateRunnable)
+        }
+        dialog.setOnDismissListener { player.stopPlayback(); seek.removeCallbacks(updateRunnable) }
         dialog.show()
-        dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * 0.65f).toInt())
-        player.setOnPreparedListener { player.start() }
+        dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * 0.88f).toInt())
     }
 
     private fun navigate(raw: String) {
