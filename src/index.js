@@ -393,7 +393,7 @@ async function runRecording(){
   $('convertBtn').disabled=isMp4||!supportedH264Mp4Type()||typeof $('recordedVideo').captureStream!=='function';
   $('convertBtn').textContent='Prepare Android-compatible MP4';
  }catch(err){$('recordStatus').textContent=err.message;if(err.message==='Unauthorized')await check();}
- finally{try{ws?.close();}catch{};stopTracks();btn.disabled=false;btn.textContent='Record screen';}
+ finally{try{ws?.close();}catch{};try{stream?.getTracks().forEach(track=>track.stop());}catch{};btn.disabled=false;btn.textContent='Record screen';}
 }
 $('recordBtn').addEventListener('click',runRecording);
 $('again').addEventListener('click',()=>$('url').focus());
