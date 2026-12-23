@@ -129,6 +129,10 @@ export function createBridgeMcpServer({
     return mcp;
   };
 
+  const mcp = makeMcp();
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+  const mcpReady = mcp.connect(transport);
+
   const httpServer = createServer(async (req, res) => {
     const url = new URL(req.url || "/", "http://mcp.local");
     if (req.method === "GET" && url.pathname === "/health") {
@@ -148,19 +152,11 @@ export function createBridgeMcpServer({
       return sendJson(res, 400, { error: "invalid_json" });
     }
 
-    const mcp = makeMcp();
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     try {
-      await mcp.connect(transport);
-      res.on("close", () => {
-        transport.close().catch(() => {});
-        mcp.close().catch(() => {});
-      });
+      await mcpReady;
       await transport.handleRequest(req, res, body);
     } catch {
       if (!res.headersSent) sendJson(res, 500, { error: "mcp_request_failed" });
-      transport.close().catch(() => {});
-      mcp.close().catch(() => {});
     }
   });
 
