@@ -79,99 +79,200 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(pageBackground())
         }
-        val root = browserRoot
         toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(12, 10, 12, 8)
+            setPadding(14, 10, 14, 12)
             setBackgroundColor(pageBackground())
         }
-        val brandRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val menuButton = Button(this).apply { text = "☰"; setOnClickListener { showNavigation() } }
-        brandRow.addView(menuButton, LinearLayout.LayoutParams(48, 44))
-        brandRow.addView(TextView(this).apply { text = "SNAPSHOTS"; textSize = 18f; setTextColor(primaryText()); typeface = android.graphics.Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(0, -2, 1f))
-        brandRow.addView(TextView(this).apply { text = "CHRISTO WAY"; textSize = 10f; setTextColor(goldColor()) })
+
+        // Compact brand/navigation row. The navigation drawer is anchored to the top-left.
+        val brandRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val menuButton = Button(this).apply {
+            text = "☰"
+            textSize = 23f
+            isAllCaps = false
+            setTextColor(primaryText())
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(0, 0, 0, 0)
+            setOnClickListener { showNavigation() }
+        }
+        brandRow.addView(menuButton, LinearLayout.LayoutParams(48, 46))
+        brandRow.addView(TextView(this).apply {
+            text = "SNAPSHOTS"
+            textSize = 17f
+            letterSpacing = 0.12f
+            setTextColor(primaryText())
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        brandRow.addView(TextView(this).apply {
+            text = "CHRISTO WAY"
+            textSize = 9f
+            letterSpacing = 0.12f
+            setTextColor(goldColor())
+        })
         toolbar.addView(brandRow)
-        val addressRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
+        // Address/search field is its own full-width row to prevent controls being squeezed.
+        val addressRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 8, 0, 8)
+        }
         address = EditText(this).apply {
-            hint = "Enter website address or search"
+            hint = "Search or enter a website"
             setSingleLine(true)
             textSize = 14f
             setTextColor(primaryText())
             setHintTextColor(secondaryText())
+            setPadding(14, 0, 12, 0)
             setBackgroundColor(surfaceColor())
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
             setOnEditorActionListener { _, action, _ ->
                 if (action == android.view.inputmethod.EditorInfo.IME_ACTION_GO) {
-                    navigate(address.text.toString()); true
+                    navigate(address.text.toString())
+                    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                    imm.hideSoftInputFromWindow(windowToken, 0)
+                    true
                 } else false
             }
         }
-        addressRow.addView(address, LinearLayout.LayoutParams(0, 48, 1f))
-        val go = Button(this).apply {
-            text = "GO"
-            setOnClickListener { navigate(address.text.toString()) }
-        }
-        addressRow.addView(go)
+        addressRow.addView(address, LinearLayout.LayoutParams(0, 50, 1f))
+        val go = appButton("Go", true) { navigate(address.text.toString()) }
+        addressRow.addView(go, LinearLayout.LayoutParams(62, 50).apply { leftMargin = 8 })
         toolbar.addView(addressRow)
 
-        val controls = LinearLayout(this).apply {
+        // Display selector: equal-width, touch-friendly options with a clear selected state.
+        toolbar.addView(TextView(this).apply {
+            text = "WEBSITE VIEW"
+            textSize = 10f
+            letterSpacing = 0.14f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(secondaryText())
+            setPadding(2, 4, 0, 7)
+        })
+        val modeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(3, 3, 3, 3)
+            setBackgroundColor(surfaceColor())
         }
-        val snap = Button(this).apply {
-            text = "SNAP"
-            setOnClickListener { showSnapOptions() }
+        val modeButtons = mutableListOf<Button>()
+        fun modeButton(label: String, mode: String): Button {
+            val b = Button(this).apply {
+                text = label
+                textSize = 12f
+                isAllCaps = false
+                setPadding(2, 0, 2, 0)
+                minHeight = 42
+                setOnClickListener {
+                    displayMode = mode
+                    applyDisplayMode(true)
+                    modeButtons.forEach { button ->
+                        val selected = button.tag == displayMode
+                        button.setBackgroundColor(if (selected) goldColor() else surfaceColor())
+                        button.setTextColor(if (selected) Color.BLACK else primaryText())
+                    }
+                }
+                tag = mode
+            }
+            modeButtons.add(b)
+            modeRow.addView(b, LinearLayout.LayoutParams(0, 44, 1f).apply {
+                leftMargin = 2; rightMargin = 2
+            })
+            return b
         }
-        recordButton = Button(this).apply {
-            text = "RECORD"
-            setOnClickListener { if (recording) stopRecording() else chooseResolutionAndStart() }
+        modeButton("Mobile", "Mobile")
+        modeButton("Tablet", "Tablet")
+        modeButton("Desktop", "Desktop")
+        toolbar.addView(modeRow)
+        modeButtons.forEach { button ->
+            val selected = button.tag == displayMode
+            button.setBackgroundColor(if (selected) goldColor() else surfaceColor())
+            button.setTextColor(if (selected) Color.BLACK else primaryText())
         }
-        val mobile = Button(this).apply { text = "Mobile"; setOnClickListener { displayMode = "Mobile"; applyDisplayMode(true) } }
-        val tablet = Button(this).apply { text = "Tablet"; setOnClickListener { displayMode = "Tablet"; applyDisplayMode(true) } }
-        val desktop = Button(this).apply { text = "Desktop"; setOnClickListener { displayMode = "Desktop"; applyDisplayMode(true) } }
-        controls.addView(mobile, LinearLayout.LayoutParams(0, 44, 1f))
-        controls.addView(tablet, LinearLayout.LayoutParams(0, 44, 1f))
-        controls.addView(desktop, LinearLayout.LayoutParams(0, 44, 1f))
-        toolbar.addView(controls)
+
         status = TextView(this).apply {
-            text = "Ready"
+            text = "Enter a website address to begin"
             textSize = 11f
-            setTextColor(Color.DKGRAY)
-            setPadding(4, 2, 4, 2)
+            setTextColor(secondaryText())
+            setPadding(3, 7, 3, 1)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
         toolbar.addView(status)
+        browserRoot.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
 
+        // The webpage owns the largest possible area. Keep the WebView attached and
+        // avoid rebuilding it when navigating between app sections.
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = false
+            settings.javaScriptCanOpenWindowsAutomatically = true
+            settings.setSupportMultipleWindows(false)
+            settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+            isVerticalScrollBarEnabled = true
+            isHorizontalScrollBarEnabled = true
+            overScrollMode = View.OVER_SCROLL_NEVER
             webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    status.text = "Loading website…"
+                }
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    address.setText(url ?: "")
-                    status.text = "Loaded"
+                    if (!url.isNullOrBlank()) address.setText(url)
+                    status.text = "$displayMode view  ·  Ready"
+                    applyViewportLayout()
+                }
+                override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
+                    if (request?.isForMainFrame == true) status.text = "Page could not be loaded"
                 }
             }
             webChromeClient = WebChromeClient()
             setBackgroundColor(Color.WHITE)
         }
         mobileUserAgent = webView.settings.userAgentString
-        root.addView(toolbar)
         pageFrame = FrameLayout(this).apply {
             clipChildren = true
             clipToPadding = true
             setBackgroundColor(Color.WHITE)
+            setPadding(0, 0, 0, 0)
         }
-        pageFrame?.addView(webView, FrameLayout.LayoutParams(-1, -1))
-        root.addView(pageFrame, LinearLayout.LayoutParams(-1, 0, 1f))
+        pageFrame?.addView(webView, FrameLayout.LayoutParams(-1, -1, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        browserRoot.addView(pageFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         pageFrame?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyViewportLayout() }
-        val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setBackgroundColor(pageBackground()) }
-        bottom.addView(Button(this).apply { text = "Snap"; setOnClickListener { showSnapOptions() } }, LinearLayout.LayoutParams(0, 58, 1f))
-        bottomRecordButton = Button(this).apply { text = "Record"; setOnClickListener { if (recording) stopRecording() else chooseResolutionAndStart() } }
-        bottom.addView(bottomRecordButton, LinearLayout.LayoutParams(0, 58, 1f))
-        bottom.addView(Button(this).apply { text = "Captures"; setOnClickListener { showCaptureLibrary() } }, LinearLayout.LayoutParams(0, 58, 1f))
-        root.addView(bottom)
+
+        // One bottom action bar, with large controls and no duplicated buttons above.
+        val actionBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(10, 8, 10, 8)
+            setBackgroundColor(pageBackground())
+        }
+        fun actionButton(label: String, primary: Boolean, action: () -> Unit): Button {
+            return appButton(label, primary, action).apply {
+                textSize = 13f
+                minHeight = 50
+                setPadding(4, 0, 4, 0)
+            }
+        }
+        actionBar.addView(actionButton("Snap", false) { showSnapOptions() },
+            LinearLayout.LayoutParams(0, 52, 1f).apply { rightMargin = 5 })
+        bottomRecordButton = actionButton("Record", true) {
+            if (recording) stopRecording() else chooseResolutionAndStart()
+        }
+        recordButton = bottomRecordButton
+        actionBar.addView(bottomRecordButton, LinearLayout.LayoutParams(0, 52, 1f).apply {
+            leftMargin = 5; rightMargin = 5
+        })
+        actionBar.addView(actionButton("Captures", false) { showCaptureLibrary() },
+            LinearLayout.LayoutParams(0, 52, 1f).apply { leftMargin = 5 })
+        browserRoot.addView(actionBar, LinearLayout.LayoutParams(-1, -2))
         applyThemeToBrowser()
     }
 
