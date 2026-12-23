@@ -27,4 +27,6 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run MCP tests
         working-directory: bridge-mcp
+        env:
+          NODE_ENV: test
         run: npm test
