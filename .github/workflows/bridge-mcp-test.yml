@@ -1,0 +1,32 @@
+name: Bridge MCP tests
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "bridge-mcp/**"
+      - ".github/workflows/bridge-mcp-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        working-directory: bridge-mcp
+        run: npm install --no-audit --no-fund
+      - name: Run MCP tests
+        working-directory: bridge-mcp
+        env:
+          NODE_ENV: test
+        run: npm test

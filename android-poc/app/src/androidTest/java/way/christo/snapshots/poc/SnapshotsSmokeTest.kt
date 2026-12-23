@@ -19,7 +19,7 @@ class SnapshotsSmokeTest {
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
         assertNotNull("Snapshots launcher activity must be available", launchIntent)
 
-        launchIntent!!.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        launchIntent!!.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(launchIntent)
 
         val device = UiDevice.getInstance(instrumentation)
