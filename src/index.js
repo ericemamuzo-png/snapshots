@@ -248,7 +248,7 @@ async function runRecording(){
   const width=Number($('width').value),height=Number($('height').value),scale=Number($('scale').value),duration=Number($('recordDuration').value);
   const endpoint=new URL('/api/record-stream',location.href);endpoint.protocol=location.protocol==='https:'?'wss:':'ws:';
   for(const [key,value] of Object.entries({width,height,scale,duration,autoScroll:autoScroll?'1':'0',url:$('url').value,...(activeBrowserSession||{})}))if(value!==undefined)endpoint.searchParams.set(key,String(value));
-  const canvas=document.createElement('canvas'),effectiveScale=Math.min(scale,4096/width,4096/height);
+  const canvas=document.createElement('canvas'),effectiveScale=Math.min(scale,1600/width,1200/height);
   canvas.width=Math.max(320,Math.floor(width*effectiveScale));canvas.height=Math.max(320,Math.floor(height*effectiveScale));
   const context=canvas.getContext('2d',{alpha:false});context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
   const blob=await new Promise((resolve,reject)=>{
