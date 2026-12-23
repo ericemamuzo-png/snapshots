@@ -67,6 +67,45 @@ test("paired device tokens expire after twelve hours", async (t) => {
   assert.equal(rejected, 401);
 });
 
+test("paired device can upload a short-lived screenshot preview for MCP retrieval", async (t) => {
+  const f = await fixture(); t.after(f.close);
+  const created = await post(f.base, "/v1/pairings", {}, auth);
+  const { pairing_code } = await created.json();
+  const exchanged = await post(f.base, "/v1/pairings/exchange", { code: pairing_code });
+  const device = await exchanged.json();
+  const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+  const uploaded = await fetch(f.base + "/v1/device/artifacts/" + device.device_id, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + device.device_token,
+      "content-type": "image/jpeg"
+    },
+    body: bytes
+  });
+  assert.equal(uploaded.status, 201);
+  const artifact = await uploaded.json();
+  assert.equal(artifact.device_id, device.device_id);
+  assert.equal(artifact.bytes, bytes.length);
+  assert.equal(artifact.expires_in_seconds, 300);
+
+  const retrieved = await fetch(f.base + "/v1/devices/" + device.device_id + "/artifacts/" + artifact.artifact_id, {
+    headers: auth
+  });
+  assert.equal(retrieved.status, 200);
+  assert.equal(retrieved.headers.get("content-type"), "image/jpeg");
+  assert.deepEqual(Buffer.from(await retrieved.arrayBuffer()), bytes);
+});
+
+test("artifact upload rejects a missing or invalid device token", async (t) => {
+  const f = await fixture(); t.after(f.close);
+  const response = await fetch(f.base + "/v1/device/artifacts/12345678-1234-1234-1234-123456789012", {
+    method: "POST",
+    headers: { "content-type": "image/jpeg" },
+    body: Buffer.from([1, 2, 3])
+  });
+  assert.equal(response.status, 401);
+});
+
 test("authenticated relay forwards allow-listed commands and matches response IDs", async (t) => {
   const f = await fixture(); t.after(f.close);
   const created = await post(f.base, "/v1/pairings", {}, auth);
