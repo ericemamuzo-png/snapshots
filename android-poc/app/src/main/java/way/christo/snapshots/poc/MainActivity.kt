@@ -207,7 +207,6 @@ class MainActivity : Activity() {
             return b
         }
         modeButton("Mobile", "Mobile")
-        modeButton("Tablet", "Tablet")
         modeButton("Desktop", "Desktop")
         toolbar.addView(modeRow)
         modeButtons.forEach { button ->
@@ -311,11 +310,11 @@ class MainActivity : Activity() {
     }
 
     private fun chooseDisplayMode() {
-        val modes = arrayOf("Mobile (390 × 844)", "Tablet (1024 × 768)", "Desktop (1920 × 1080)")
+        val modes = arrayOf("Mobile (390 × 844)", "Desktop (1920 × 1080)")
         AlertDialog.Builder(this)
             .setTitle("Website display mode")
             .setItems(modes) { _, which ->
-                displayMode = when (which) { 1 -> "Tablet"; 2 -> "Desktop"; else -> "Mobile" }
+                displayMode = if (which == 1) "Desktop" else "Mobile"
                 applyDisplayMode(reload = true)
             }
             .setNegativeButton("Cancel", null)
@@ -327,16 +326,6 @@ class MainActivity : Activity() {
         val density = resources.displayMetrics.density
         val params = webView.layoutParams as? FrameLayout.LayoutParams
         when (displayMode) {
-            "Tablet" -> {
-                targetViewportWidth = 1024
-                targetViewportHeight = 768
-                webView.settings.userAgentString = "Mozilla/5.0 (Linux; Android 10; Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-                webView.settings.useWideViewPort = true
-                webView.settings.loadWithOverviewMode = false
-                params?.width = (targetViewportWidth * density).toInt()
-                params?.height = (targetViewportHeight * density).toInt()
-                params?.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            }
             "Desktop" -> {
                 targetViewportWidth = 1920
                 targetViewportHeight = 1080
@@ -826,11 +815,8 @@ class MainActivity : Activity() {
             mediaRecorder.prepare()
 
             val displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-            val cssViewportWidth = when (displayMode) {
-                "Tablet" -> 1024
-                "Desktop" -> 1920
-                else -> (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt().coerceAtLeast(320)
-            }
+            val cssViewportWidth = if (displayMode == "Desktop") 1920 else
+                (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt().coerceAtLeast(320)
             val recordingDensityDpi = (chosenWidth * 160f / cssViewportWidth + 0.5f).toInt().coerceIn(72, 640)
             virtualDisplay = displayManager.createVirtualDisplay(
                 "Snapshots-Webpage-Recording",
@@ -1139,7 +1125,7 @@ class MainActivity : Activity() {
             "FAQ" -> listOf(
                 "What is Snapshots?" to "A browser and website-capture app by Christo Way.",
                 "Can I capture a full webpage?" to "Choose Snap, then Full webpage. This feature is experimental and may not work on every long or dynamically loaded page.",
-                "Can I choose Mobile, Tablet and Desktop?" to "Yes. Choose a mode in the browser. Rendering accuracy is still being tested.",
+                "Can I choose Mobile and Desktop?" to "Yes. Choose a mode in the browser. Rendering accuracy is still being tested.",
                 "Where are my captures saved?" to "Open Captures from the browser toolbar to view saved images and MP4 videos.",
                 "Does recording capture my phone screen?" to "No. Snapshots records a webpage inside a private app-owned display. Phone controls, notifications and system UI are not mirrored."
             )
