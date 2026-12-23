@@ -2,6 +2,25 @@
 
 Status: design contract; not yet implemented or connected to ChatGPT.
 
+## Implementation status (23 December 2026)
+
+The repository now contains three separate prototype layers:
+
+- Android debug source set: pairing-code exchange client, in-memory pairing session, outbound WSS transport, on-device pairing screen, and an allow-listed UI command handler.
+- `bridge-relay/`: Node relay with one-time pairing codes, hashed per-device tokens, command forwarding, response correlation, rate limits, and revocation.
+- `bridge-mcp/`: stateless Streamable HTTP MCP service with tools to create a pairing code, run an allow-listed command, and revoke a device.
+
+The relay stores pairing and device state in memory. Restarting it invalidates all active pairings and tokens. It is prototype-only and has not been deployed. The MCP service has not been connected to ChatGPT or an API agent.
+
+The Android debug handler currently enables only:
+- `device.status`
+- `app.navigate`
+- `browser.open`, `browser.navigate`, `browser.reload`, `browser.back`, `browser.forward`, `browser.set_viewport`, `browser.get_state`, `browser.tap`, `browser.scroll`
+- `capture.viewport`, `capture.list`
+- `gallery.open`
+
+Other commands listed later in this design document remain planned and must not be exposed by the relay/MCP service until implemented and tested. The Android 9 Tecno device has not yet been paired or tested with the bridge.
+
 ## Goal
 
 Allow an authorised testing agent to operate a development instance of Snapshots, observe the actual app state, and retrieve test outputs. The bridge must not be present in production builds and must not expose a general-purpose shell, arbitrary code execution, or unrestricted filesystem access.
