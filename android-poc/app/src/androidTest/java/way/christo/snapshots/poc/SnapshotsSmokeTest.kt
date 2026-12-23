@@ -19,14 +19,16 @@ class SnapshotsSmokeTest {
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
         assertNotNull("Snapshots launcher activity must be available", launchIntent)
 
-        launchIntent!!.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        launchIntent!!.addFlags(
+            android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+        )
         context.startActivity(launchIntent)
 
         val device = UiDevice.getInstance(instrumentation)
-        val appWindow = By.pkg(context.packageName)
         assertTrue(
             "Snapshots should open and show its application window",
-            device.wait(Until.hasObject(appWindow), 10_000)
+            device.wait(Until.hasObject(By.pkg(context.packageName)), 10_000)
         )
     }
 }

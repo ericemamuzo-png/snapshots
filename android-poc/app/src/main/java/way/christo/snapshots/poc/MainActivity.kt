@@ -1061,17 +1061,6 @@ class MainActivity : Activity() {
                 showSettings()
             }.show()
         }, LinearLayout.LayoutParams(-1, 52))
-        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
-            p.addView(textLine("Developer testing", 17f, true).apply { setPadding(0, 18, 0, 4) })
-            p.addView(textLine("Pair this debug build with an authorised test controller.", 13f).apply { setTextColor(secondaryText()) })
-            p.addView(appButton("Remote testing bridge", true) {
-                try {
-                    startActivity(Intent().setClassName(packageName, "$packageName.DebugBridgeActivity"))
-                } catch (_: Exception) {
-                    toast("The debug bridge screen is not available in this build.")
-                }
-            }, LinearLayout.LayoutParams(-1, 52))
-        }
         p.addView(textLine("Recording", 17f, true))
         p.addView(textLine("Choose HD or Full HD when starting a recording. Independent webpage rendering and recording resolution are still being developed.", 14f).apply { setTextColor(secondaryText()) })
         setContentView(p)
