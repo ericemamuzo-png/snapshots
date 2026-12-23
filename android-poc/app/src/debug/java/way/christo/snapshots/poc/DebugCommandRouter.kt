@@ -13,6 +13,7 @@ internal class DebugCommandRouter(
     private val handler: Handler,
     private val nowMillis: () -> Long = { System.currentTimeMillis() }
 ) {
+    @Synchronized
     fun route(raw: String): String {
         val request = try {
             JSONObject(raw)
@@ -44,6 +45,16 @@ internal class DebugCommandRouter(
         val validationError = validateArguments(command, args)
         if (validationError != null) {
             return failure(id, "invalid_arguments", validationError)
+        }
+
+        pruneSeenIds(now)
+        if (seenCommandIds.containsKey(id)) {
+            return failure(id, "replayed_command", "This command ID has already been processed.")
+        }
+        seenCommandIds[id] = expiresAt
+        while (seenCommandIds.size > MAX_TRACKED_COMMAND_IDS) {
+            val oldest = seenCommandIds.keys.firstOrNull() ?: break
+            seenCommandIds.remove(oldest)
         }
 
         return try {
@@ -111,6 +122,11 @@ internal class DebugCommandRouter(
         }
     }
 
+    private fun pruneSeenIds(now: Long) {
+        val expired = seenCommandIds.filterValues { it <= now }.keys
+        expired.forEach { seenCommandIds.remove(it) }
+    }
+
     private fun failure(id: String, code: String, message: String): String =
         JSONObject()
             .put("id", id)
@@ -118,12 +134,15 @@ internal class DebugCommandRouter(
             .put("error", JSONObject().put("code", code).put("message", message))
             .toString()
 
+    private val seenCommandIds = LinkedHashMap<String, Long>()
+
     internal interface Handler {
         fun execute(command: String, args: JSONObject): JSONObject
     }
 
     companion object {
         private const val MAX_COMMAND_LIFETIME_MS = 30_000L
+        private const val MAX_TRACKED_COMMAND_IDS = 500
 
         private val ALLOWED_COMMANDS = setOf(
             "device.status", "device.disconnect",
