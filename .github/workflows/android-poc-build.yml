@@ -30,6 +30,10 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Run debug bridge unit tests
+        working-directory: android-poc
+        run: gradle testDebugUnitTest --stacktrace
+
       - name: Build debug APK
         working-directory: android-poc
         run: gradle assembleDebug --stacktrace
