@@ -240,7 +240,7 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
     // Select the scroll container before recording without moving the page.
     if (autoScroll) {
       const targetResult = await connection.send("Runtime.evaluate", {
-        expression: \`(() => {
+        expression: `(() => {
           const html = document.documentElement, body = document.body;
           const root = document.scrollingElement || html, candidates = [];
           const add = el => {
@@ -257,7 +257,7 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
           if (!candidates.length) return {ok:false,reason:"No visible scrollable element has remaining content."};
           window.__snapshotsAutoScrollTarget=candidates[0].el;
           return {ok:true};
-        })()\`,
+        })()`,
         returnByValue: true,
         userGesture: true,
       });
@@ -275,7 +275,7 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
 
     if (autoScroll) {
       const scrollResult = await connection.send("Runtime.evaluate", {
-        expression: \`(async () => {
+        expression: `(async () => {
           const el=window.__snapshotsAutoScrollTarget;
           if(!el||!el.isConnected) throw new Error("The selected scroll area is no longer available.");
           const html=document.documentElement, body=document.body, root=document.scrollingElement||html;
@@ -288,7 +288,7 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
           el.style.setProperty("scroll-behavior","auto","important");
           html.style.setProperty("scroll-behavior","auto","important");
           body?.style.setProperty("scroll-behavior","auto","important");
-          const stepPx=0.1, incrementsPerSecond=\${scrollSpeed};
+          const stepPx=0.1, incrementsPerSecond=${scrollSpeed};
           const startedAt=performance.now(); let lastFrameAt=startedAt,accumulator=0,stableBottomFrames=0,timedOut=false;
           try {
             while(stableBottomFrames<30) {
@@ -312,7 +312,7 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
           }
           if(timedOut)throw new Error("Automatic scrolling stopped after the ten-minute safety limit.");
           return {ok:true};
-        })()\`,
+        })()`,
         awaitPromise: true,
         returnByValue: true,
         userGesture: true,
