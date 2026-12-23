@@ -251,7 +251,7 @@ async function runRecording(){
   const width=Number($('width').value),height=Number($('height').value),scale=Number($('scale').value),duration=Number($('recordDuration').value),scrollSpeed=Number($('scrollSpeed').value);
   const endpoint=new URL('/api/record-stream',location.href);endpoint.protocol=location.protocol==='https:'?'wss:':'ws:';
   for(const [key,value] of Object.entries({width,height,scale,duration,scrollSpeed,autoScroll:autoScroll?'1':'0',url:$('url').value,...(activeBrowserSession||{})}))if(value!==undefined)endpoint.searchParams.set(key,String(value));
-  const effectiveScale=Math.min(scale,1600/width,1200/height);
+  const effectiveScale=Math.min(scale,1920/width,1440/height);
   const outputWidth=Math.max(320,Math.floor(width*effectiveScale)),outputHeight=Math.max(320,Math.floor(height*effectiveScale));
   let encoderMode='mediabunny',outputMime='video/mp4',fallbackChunks=[],fallbackStopPromise=null;
   let settled=false,doneReceived=false,finalizing=false,processing=false,receivedFrames=0,processedFrames=0;
@@ -284,7 +284,7 @@ async function runRecording(){
     }
     if(!codec)throw new Error('No compatible WebCodecs video encoder is available.');
     encoderOutput=new mediaLibrary.Output({format,target:new mediaLibrary.BufferTarget()});
-    videoSource=new mediaLibrary.VideoSampleSource({codec,quality:new mediaLibrary.Quality({bitrate:2500000})});
+    videoSource=new mediaLibrary.VideoSampleSource({codec,quality:new mediaLibrary.Quality({bitrate:6000000})});
     encoderOutput.addVideoTrack(videoSource);
     await encoderOutput.start();
     outputMime=format.mimeType||'video/webm';
@@ -299,7 +299,7 @@ async function runRecording(){
     const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(type=>MediaRecorder.isTypeSupported(type));
     if(!mime)throw new Error('This browser does not support WebM video encoding.');
     outputMime=mime;
-    recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:2500000});
+    recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:6000000});
     recorder.addEventListener('dataavailable',event=>{if(event.data&&event.data.size)fallbackChunks.push(event.data);});
     recorder.addEventListener('error',event=>finishError(event.error||new Error('Video encoding failed.')));
     fallbackStopPromise=new Promise(resolve=>recorder.addEventListener('stop',resolve,{once:true}));
