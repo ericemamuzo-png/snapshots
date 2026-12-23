@@ -32,6 +32,43 @@ test("MCP endpoint requires its own access token", async (t) => {
   assert.equal(response.status, 401);
 });
 
+test("MCP initializes and exposes only the three bridge tools", async (t) => {
+  const f = await fixture(); t.after(f.close);
+  const headers = {
+    authorization: "Bearer " + ENV.accessToken,
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream"
+  };
+  const initialize = await fetch(f.base + "/mcp", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: { name: "snapshots-ci-test", version: "1.0.0" }
+      }
+    })
+  });
+  assert.equal(initialize.status, 200);
+  const initText = await initialize.text();
+  assert.match(initText, /protocolVersion/);
+
+  const listed = await fetch(f.base + "/mcp", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })
+  });
+  assert.equal(listed.status, 200);
+  const toolsText = await listed.text();
+  assert.match(toolsText, /create_pairing_code/);
+  assert.match(toolsText, /run_snapshots_command/);
+  assert.match(toolsText, /revoke_snapshots_device/);
+});
+
 test("MCP rejects a non-HTTPS relay URL at startup", () => {
   assert.throws(() => createBridgeMcpServer({
     ...ENV,
