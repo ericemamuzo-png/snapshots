@@ -1,41 +1,34 @@
-# Snapshots
+# Snapshots — Android app
 
-A general-purpose website screenshot capture service powered by Cloudflare Browser Run.
+Snapshots is a standalone Android app by Christo Way for browsing websites, capturing webpage snapshots and recording browsing sessions.
 
-## Features
+The repository now focuses on the Android application. The previous web application and browser-runtime experiments have been retired from the active source tree. If a web product is needed in the future, it will be rebuilt separately from scratch.
 
-- Captures real rendered websites, including JavaScript-driven pages.
-- PNG output with mobile and desktop viewport controls.
-- Optional full-page capture.
-- Authenticated endpoint; the capture token is stored as a Cloudflare Worker secret.
-- Blocks localhost and common private-network IP address ranges.
+## Android project
 
-## Endpoint
+The native Android proof of concept is in `android-poc/`.
 
-`GET /capture?url=https://example.com`
+- Android minimum SDK: 28 (Android 9)
+- Native WebView browser
+- Mobile, Tablet and Desktop display-mode controls
+- Snapshot capture and MP4 recording proof of concept
+- In-app capture library
+- Welcome page and app navigation
+- Light and dark appearance options
+- FAQ, About, Settings and Support sections
 
-Optional query parameters:
+Some capabilities remain experimental. In particular, independent virtual-display rendering, touch forwarding, accurate tablet/desktop viewport rendering and continuous high-resolution recording must still be validated on target devices. Do not treat the current APK as the finished release.
 
-- `width`: viewport width (default 390; range 320–2560)
-- `height`: viewport height (default 844; range 320–4000)
-- `scale`: device scale factor (default 2; range 1–3)
-- `fullPage=true`: capture the full page
+## Build
 
-Send the secret in the request header:
+A GitHub Actions workflow builds the debug APK when Android project files change on `main` or when manually started.
 
-`Authorization: Bearer YOUR_CAPTURE_TOKEN`
+Open **Actions → Android POC build** and download the `android-poc-debug-apk` artifact from a successful run.
 
-The response is a PNG image attachment.
+## Brand assets
 
-## Local development
+The existing Snapshots and Christo Way assets are retained in `public/brand/` and bundled into the Android app.
 
-Install Wrangler, configure a Browser Run binding, and set the secret:
+## Product direction
 
-```sh
-npx wrangler secret put CAPTURE_TOKEN
-npx wrangler dev
-```
-
-## Security
-
-Do not remove authentication or expose the capture endpoint without a token. The endpoint accepts public website URLs only and rejects local/private literal IP addresses. Use only with websites you are authorized to capture.
+Snapshots is intended to be a public app. No private-access password, invitation code or account gate is part of the product direction.
