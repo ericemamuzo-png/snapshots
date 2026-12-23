@@ -265,6 +265,10 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
       if (!target.ok) throw new Error("Automatic scrolling could not start. " + String(target.reason || "No scrollable element was found."));
     }
 
+    // Verify that the prepared browser can produce an image frame. This probe is discarded and never enters the video.
+    const captureProbe = await connection.send("Page.captureScreenshot", { format: "jpeg", quality: 30, fromSurface: true });
+    if (!captureProbe.data) throw new Error("The browser capture system did not return a preparation frame.");
+
     // Browser preparation is complete. Wait until the client has initialized its encoder and output target.
     await onPrepared();
 
