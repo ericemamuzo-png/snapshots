@@ -69,6 +69,41 @@ test("MCP initializes and exposes only the three bridge tools", async (t) => {
   assert.match(toolsText, /revoke_snapshots_device/);
 });
 
+test("MCP pairing tool calls the relay and returns its one-time code", async (t) => {
+  let called = false;
+  const f = await fixture({
+    fetchImpl: async (url, options) => {
+      called = true;
+      assert.equal(url, "https://relay.example/v1/pairings");
+      assert.equal(options.method, "POST");
+      return new Response(JSON.stringify({
+        pairing_code: "12345678",
+        expires_at: Date.now() + 300000,
+        expires_in_seconds: 300
+      }), { status: 201, headers: { "content-type": "application/json" } });
+    }
+  });
+  t.after(f.close);
+  const response = await fetch(f.base + "/mcp", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + ENV.accessToken,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream"
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "create_pairing_code", arguments: {} }
+    })
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(called, true);
+  assert.match(result.result.content[0].text, /12345678/);
+});
+
 test("MCP rejects a non-HTTPS relay URL at startup", () => {
   assert.throws(() => createBridgeMcpServer({
     ...ENV,
