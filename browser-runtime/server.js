@@ -134,7 +134,7 @@ async function startRecording(session, body = {}) {
     "-video_size", session.width + "x" + session.height, "-i", session.display + ".0",
     "-an", "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency",
     "-b:v", bitrate, "-pix_fmt", "yuv420p", "-movflags", "+faststart", session.recordingPath];
-  const proc = spawn("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
+  const proc = spawn("ffmpeg", args, { stdio: ["pipe", "ignore", "pipe"] });
   session.recordProcess = proc;
   let stderr = "";
   proc.stderr.on("data", chunk => { stderr = (stderr + chunk.toString()).slice(-3000); });
@@ -150,7 +150,7 @@ async function stopRecording(session) {
     proc.once("exit", code => code === 0 ? resolve() : reject(new Error("FFmpeg exited with code " + code)));
     proc.once("error", reject);
   });
-  proc.kill("SIGINT");
+  proc.stdin.write("q\\n");
   await Promise.race([finished, delay(15000).then(() => { throw new Error("Timed out finalizing the MP4 recording."); })]);
   session.recordProcess = null;
   const bytes = await readFile(session.recordingPath);
@@ -228,9 +228,9 @@ server.on("upgrade", (req, socket, head) => {
           const x = Math.max(0, Math.min(session.width, Number(message.x) || 0));
           const y = Math.max(0, Math.min(session.height, Number(message.y) || 0));
           const button = ["left", "middle", "right"].includes(message.button) ? message.button : "left";
+          await session.page.mouse.move(x, y);
           if (message.action === "down") await session.page.mouse.down({ button });
           else if (message.action === "up") await session.page.mouse.up({ button });
-          else await session.page.mouse.move(x, y);
           if (message.action === "click") await session.page.mouse.click(x, y, { button, clickCount: Math.min(2, Math.max(1, Number(message.clickCount) || 1)) });
         } else if (message.type === "wheel") {
           await session.page.mouse.move(Number(message.x) || 0, Number(message.y) || 0);
