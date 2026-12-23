@@ -243,9 +243,14 @@ export default {
     if(body.method!=="tools/call")return mcpError(id,-32601,"Method not found.");
     const name=body.params?.name,args=body.params?.arguments||{};
     if(name==="create_pairing_code"){
-      const response=await this.fetch(new Request(new URL("/v1/pairings",url),{method:"POST",headers:{"authorization":"Bearer "+env.RELAY_CONTROL_TOKEN,"content-type":"application/json"},body:"{}"}),env);
-      const result=await response.json();
-      return mcpResult(id,{content:[{type:"text",text:JSON.stringify(result)}],isError:!response.ok});
+      const ip=request.headers.get("cf-connecting-ip")||"unknown";
+      const limit=await env.LIMITERS.get(env.LIMITERS.idFromName("pair-create:"+ip)).fetch("https://limit.internal/check",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+      if(!limit.ok)return mcpResult(id,{isError:true,content:[{type:"text",text:"Pairing creation rate limit reached."}]});
+      const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%100000000).padStart(8,"0");
+      const expires=Date.now()+300000,hash=await sha(code);
+      await env.PAIRINGS.get(env.PAIRINGS.idFromName(hash)).fetch("https://pairing.internal/create",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({expires_at:expires})});
+      const result={pairing_code:code,expires_at:expires,expires_in_seconds:300};
+      return mcpResult(id,{content:[{type:"text",text:JSON.stringify(result)}]});
     }
     if(name==="run_snapshots_command"){
       const deviceId=args.device_id,command=args.command,commandArgs=args.args||{};
