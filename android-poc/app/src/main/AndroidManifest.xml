@@ -4,6 +4,8 @@
     <application
         android:allowBackup="false"
         android:label="Snapshots"
+        android:icon="@drawable/snapshots_icon"
+        android:roundIcon="@drawable/snapshots_icon"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
         <activity
