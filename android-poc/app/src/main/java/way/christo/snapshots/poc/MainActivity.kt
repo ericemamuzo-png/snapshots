@@ -477,7 +477,11 @@ class MainActivity : Activity() {
         val image = ZoomableCaptureImage(this).apply {
             setBackgroundColor(Color.BLACK)
             scaleType = ImageView.ScaleType.MATRIX
-            setImageBitmap(createCaptureThumbnail(file, false) ?: BitmapFactory.decodeFile(file.absolutePath))
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            var sample = 1
+            while (bounds.outWidth / sample > 2400 || bounds.outHeight / sample > 2400) sample *= 2
+            setImageBitmap(BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample }))
             contentDescription = file.name
         }
         val root = FrameLayout(this).apply {
@@ -506,13 +510,27 @@ class MainActivity : Activity() {
         })
         private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDoubleTap(e: MotionEvent): Boolean {
-                matrixValue.reset()
+                matrixValue.set(fitMatrix)
                 scaleFactor = 1f
-                this@ZoomableCaptureImage.imageMatrix = imageMatrix
+                this@ZoomableCaptureImage.imageMatrix = matrixValue
                 return true
             }
         })
-        init { this.imageMatrix = matrixValue }
+        private val fitMatrix = Matrix()
+        init { scaleType = ImageView.ScaleType.MATRIX; this.imageMatrix = matrixValue }
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            val drawable = drawable ?: return
+            val fit = minOf(w.toFloat() / drawable.intrinsicWidth.coerceAtLeast(1), h.toFloat() / drawable.intrinsicHeight.coerceAtLeast(1))
+            val dx = (w - drawable.intrinsicWidth * fit) / 2f
+            val dy = (h - drawable.intrinsicHeight * fit) / 2f
+            fitMatrix.reset()
+            fitMatrix.setScale(fit, fit)
+            fitMatrix.postTranslate(dx, dy)
+            matrixValue.set(fitMatrix)
+            scaleFactor = 1f
+            imageMatrix = matrixValue
+        }
         override fun onTouchEvent(event: MotionEvent): Boolean {
             scaleDetector.onTouchEvent(event)
             gestures.onTouchEvent(event)
@@ -538,7 +556,7 @@ class MainActivity : Activity() {
         val seek = SeekBar(this)
         val time = TextView(this).apply { setTextColor(Color.WHITE); textSize = 11f }
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        var speedIndex = 1
+        var speedIndex = 2
         val speeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
         var mediaPlayer: MediaPlayer? = null
         var playing = true
