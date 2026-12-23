@@ -98,7 +98,7 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 <label for="recordDuration">Screen recording duration</label>
 <select id="recordDuration"><option value="5">5 seconds</option><option value="10" selected>10 seconds</option><option value="15">15 seconds</option><option value="20">20 seconds</option></select>
 <div class="options" style="margin:12px 0 8px"><label><input id="autoScroll" type="checkbox" checked> Allow automatic scrolling</label></div>
-<div class="small" style="margin-top:4px">Turn this on to record from your current browser position down to the end. Turn it off to record only the screen currently visible.</div>
+<div class="small" style="margin-top:4px">When enabled, the page scrolls down in small steps until it reaches the bottom. The duration setting applies only when automatic scrolling is off.</div>
 <button type="button" class="secondary" id="recordBtn" style="width:100%;height:46px;margin-top:12px;font-weight:600">Record screen</button>
 <div class="status" id="recordStatus" role="status"></div>
 <div class="video-preview" id="videoPreview" style="display:none"><strong>Recording ready</strong><div id="videoMeta" class="small"></div><video id="recordedVideo" controls playsinline></video><div class="video-actions"><a id="videoDownload" class="secondary" download="website-recording.webm">Save WebM</a><button type="button" id="convertBtn" class="secondary">Prepare Android-compatible MP4</button></div><div class="small" id="convertStatus"></div></div>
@@ -272,7 +272,7 @@ async function runRecording(){
   const initializeEncoder=async()=>{
    try{
     if(!window.VideoEncoder||!window.VideoFrame||!window.createImageBitmap)throw new Error('WebCodecs is unavailable.');
-    mediaLibrary=await import('https://esm.sh/mediabunny@1.66.8');
+    mediaLibrary=await import('https://esm.sh/mediabunny@1.66.8?bundle');
     let format=new mediaLibrary.Mp4OutputFormat();
     let codec=await mediaLibrary.getFirstEncodableVideoCodec(format.getSupportedVideoCodecs(),{width:outputWidth,height:outputHeight});
     if(!codec){
