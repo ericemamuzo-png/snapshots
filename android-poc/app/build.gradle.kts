@@ -7,6 +7,12 @@ android {
     namespace = "way.christo.snapshots.poc"
     compileSdk = 35
 
+    sourceSets {
+        getByName("main") {
+            assets.srcDir("../../public/brand")
+        }
+    }
+
     defaultConfig {
         applicationId = "way.christo.snapshots.poc"
         minSdk = 28
