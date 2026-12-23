@@ -23,10 +23,10 @@ class SnapshotsSmokeTest {
         assertNotNull("Snapshots launcher component must be available", component)
         val device = UiDevice.getInstance(instrumentation)
 
-        // Launch through Android's activity manager. This avoids relying on the
-        // instrumentation process to own a cross-package Activity launch, which
-        // behaves inconsistently on newer emulator images.
-        device.executeShellCommand("am force-stop ${context.packageName}")
+        // Do not force-stop the app under test: Android instrumentation runs
+        // against that app process, so force-stopping it also kills the test
+        // runner. Return to the launcher, then bring the app to the foreground.
+        device.pressHome()
         device.executeShellCommand("am start -W -n ${component!!.flattenToString()}")
 
         assertTrue(
