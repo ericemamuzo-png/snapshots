@@ -24,10 +24,9 @@ class SnapshotsSmokeTest {
         context.startActivity(launchIntent)
 
         val device = UiDevice.getInstance(instrumentation)
-        val appWindow = By.pkg(context.packageName)
         assertTrue(
-            "Snapshots should open and show its application window",
-            device.wait(Until.hasObject(appWindow), 10_000)
+            "Snapshots should open and show its home screen",
+            device.wait(Until.hasObject(By.text("SNAPSHOTS")), 15_000)
         )
 
         val openBrowser = device.wait(Until.findObject(By.textContains("Open Browser")), 5_000)
@@ -56,7 +55,7 @@ class SnapshotsSmokeTest {
         context.startActivity(launchIntent)
 
         val device = UiDevice.getInstance(instrumentation)
-        assertTrue("Snapshots should open", device.wait(Until.hasObject(By.pkg(context.packageName)), 10_000))
+        assertTrue("Snapshots should open", device.wait(Until.hasObject(By.text("SNAPSHOTS")), 15_000))
         device.wait(Until.findObject(By.textContains("Open Browser")), 5_000)!!.click()
 
         val addressField = device.findObject(By.clazz("android.widget.EditText"))
