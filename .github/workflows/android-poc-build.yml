@@ -38,6 +38,10 @@ jobs:
         working-directory: android-poc
         run: gradle assembleDebug --stacktrace
 
+      - name: Build release variant to verify debug bridge isolation
+        working-directory: android-poc
+        run: gradle assembleRelease --stacktrace
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
