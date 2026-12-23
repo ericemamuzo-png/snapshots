@@ -39,6 +39,9 @@ import java.util.Locale
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
+    private lateinit var browserRoot: LinearLayout
+    private var darkTheme = false
+    private var currentPage = "home"
     private lateinit var address: EditText
     private lateinit var toolbar: LinearLayout
     private lateinit var status: TextView
@@ -65,26 +68,36 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        darkTheme = getSharedPreferences("snapshots", MODE_PRIVATE).getString("theme", "light") == "dark"
         buildInterface()
-        webView.loadUrl("https://example.com")
+        showHome()
     }
 
     private fun buildInterface() {
-        val root = LinearLayout(this).apply {
+        browserRoot = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(pageBackground())
         }
+        val root = browserRoot
         toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(12, 10, 12, 8)
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(pageBackground())
         }
+        val brandRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val menuButton = Button(this).apply { text = "☰"; setOnClickListener { showNavigation() } }
+        brandRow.addView(menuButton, LinearLayout.LayoutParams(48, 44))
+        brandRow.addView(TextView(this).apply { text = "SNAPSHOTS"; textSize = 18f; setTextColor(primaryText()); typeface = android.graphics.Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(0, -2, 1f))
+        brandRow.addView(TextView(this).apply { text = "CHRISTO WAY"; textSize = 10f; setTextColor(goldColor()) })
+        toolbar.addView(brandRow)
         val addressRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         address = EditText(this).apply {
-            hint = "Enter website or search"
+            hint = "Enter website address or search"
             setSingleLine(true)
             textSize = 14f
-            setText("https://example.com")
+            setTextColor(primaryText())
+            setHintTextColor(secondaryText())
+            setBackgroundColor(surfaceColor())
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
             setOnEditorActionListener { _, action, _ ->
                 if (action == android.view.inputmethod.EditorInfo.IME_ACTION_GO) {
@@ -112,23 +125,12 @@ class MainActivity : Activity() {
             text = "RECORD"
             setOnClickListener { if (recording) stopRecording() else chooseResolutionAndStart() }
         }
-        val back = Button(this).apply {
-            text = "BACK"
-            setOnClickListener { if (webView.canGoBack()) webView.goBack() }
-        }
-        val mode = Button(this).apply {
-            text = "MODE"
-            setOnClickListener { chooseDisplayMode() }
-        }
-        val files = Button(this).apply {
-            text = "FILES"
-            setOnClickListener { showCaptureLibrary() }
-        }
-        controls.addView(back, LinearLayout.LayoutParams(0, 48, 1f))
-        controls.addView(mode, LinearLayout.LayoutParams(0, 48, 1f))
-        controls.addView(snap, LinearLayout.LayoutParams(0, 48, 1f))
-        controls.addView(files, LinearLayout.LayoutParams(0, 48, 1f))
-        controls.addView(recordButton, LinearLayout.LayoutParams(0, 48, 1f))
+        val mobile = Button(this).apply { text = "Mobile"; setOnClickListener { displayMode = "Mobile"; applyDisplayMode(true) } }
+        val tablet = Button(this).apply { text = "Tablet"; setOnClickListener { displayMode = "Tablet"; applyDisplayMode(true) } }
+        val desktop = Button(this).apply { text = "Desktop"; setOnClickListener { displayMode = "Desktop"; applyDisplayMode(true) } }
+        controls.addView(mobile, LinearLayout.LayoutParams(0, 44, 1f))
+        controls.addView(tablet, LinearLayout.LayoutParams(0, 44, 1f))
+        controls.addView(desktop, LinearLayout.LayoutParams(0, 44, 1f))
         toolbar.addView(controls)
         status = TextView(this).apply {
             text = "Ready"
@@ -163,7 +165,12 @@ class MainActivity : Activity() {
         pageFrame?.addView(webView, FrameLayout.LayoutParams(-1, -1))
         root.addView(pageFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         pageFrame?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyViewportLayout() }
-        setContentView(root)
+        val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setBackgroundColor(pageBackground()) }
+        bottom.addView(Button(this).apply { text = "Snap"; setOnClickListener { showSnapOptions() } }, LinearLayout.LayoutParams(0, 58, 1f))
+        bottom.addView(Button(this).apply { text = "Record"; setOnClickListener { if (recording) stopRecording() else chooseResolutionAndStart() } }, LinearLayout.LayoutParams(0, 58, 1f))
+        bottom.addView(Button(this).apply { text = "Captures"; setOnClickListener { showCaptureLibrary() } }, LinearLayout.LayoutParams(0, 58, 1f))
+        root.addView(bottom)
+        applyThemeToBrowser()
     }
 
     private fun chooseDisplayMode() {
@@ -473,6 +480,110 @@ class MainActivity : Activity() {
         recordButton.text = "RECORD"
     }
 
+    private fun pageBackground() = if (darkTheme) 0xFF111111.toInt() else Color.WHITE
+    private fun surfaceColor() = if (darkTheme) 0xFF252525.toInt() else 0xFFF5F5F5.toInt()
+    private fun primaryText() = if (darkTheme) Color.WHITE else 0xFF171717.toInt()
+    private fun secondaryText() = if (darkTheme) 0xFFBBBBBB.toInt() else 0xFF666666.toInt()
+    private fun goldColor() = 0xFFC5A04A.toInt()
+    private fun textLine(value: String, size: Float = 15f, bold: Boolean = false) = TextView(this).apply {
+        text = value; textSize = size; setTextColor(primaryText()); if (bold) typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setPadding(0, 6, 0, 6)
+    }
+    private fun appButton(label: String, primary: Boolean = false, action: () -> Unit) = Button(this).apply {
+        text = label; isAllCaps = false; setTextColor(if (primary && !darkTheme) Color.WHITE else primaryText())
+        setBackgroundColor(if (primary) if (darkTheme) goldColor() else Color.BLACK else surfaceColor())
+        setOnClickListener { action() }
+    }
+    private fun showHome() {
+        currentPage = "home"
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 22, 24, 24); setBackgroundColor(pageBackground()) }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val logo = ImageView(this)
+        try { assets.open("snapshots-icon.webp").use { logo.setImageBitmap(BitmapFactory.decodeStream(it)) } } catch (_: Exception) {}
+        header.addView(logo, LinearLayout.LayoutParams(44, 44))
+        header.addView(textLine("SNAPSHOTS", 19f, true), LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(appButton(if (darkTheme) "Light" else "Dark") { toggleTheme() })
+        header.addView(appButton("☰") { showNavigation() })
+        page.addView(header)
+        page.addView(View(this), LinearLayout.LayoutParams(1, 52))
+        page.addView(textLine("Capture the web.", 32f, true))
+        page.addView(textLine("Your way.", 32f, true).apply { setTextColor(goldColor()) })
+        page.addView(textLine("Browse websites, take high-quality snapshots and record website walkthroughs in one place.", 16f).apply { setTextColor(secondaryText()); setPadding(0, 14, 0, 22) })
+        page.addView(appButton("Open Browser  →", true) { openBrowser() }, LinearLayout.LayoutParams(-1, 54))
+        page.addView(View(this), LinearLayout.LayoutParams(1, 30))
+        page.addView(textLine("A SIMPLE WORKSPACE FOR WEBSITE CAPTURE", 11f, true).apply { setTextColor(goldColor()) })
+        page.addView(textLine("Browse. Capture. Keep.", 20f, true))
+        page.addView(textLine("Choose a display mode, capture a webpage or record your browsing session. Your saved captures stay together in one library.", 14f).apply { setTextColor(secondaryText()) })
+        page.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        page.addView(textLine("A Christo Way product", 12f).apply { gravity = Gravity.CENTER; setTextColor(secondaryText()) })
+        setContentView(page)
+    }
+    private fun openBrowser() {
+        currentPage = "browser"; setContentView(browserRoot)
+        if (webView.url.isNullOrBlank()) { address.setText(""); status.text = "Enter a website address to begin" }
+    }
+    private fun showNavigation() {
+        val items = arrayOf("Home", "Browser", "Captures", "Settings", "FAQ", "About", "Support")
+        AlertDialog.Builder(this).setTitle("Snapshots").setItems(items) { _, i ->
+            when (i) {
+                0 -> showHome()
+                1 -> openBrowser()
+                2 -> { openBrowser(); showCaptureLibrary() }
+                3 -> showSettings()
+                4 -> showInfo("FAQ")
+                5 -> showInfo("About")
+                6 -> showInfo("Support")
+            }
+        }.show()
+    }
+    private fun infoPage(title: String): LinearLayout {
+        val p = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(22, 20, 22, 24); setBackgroundColor(pageBackground()) }
+        p.addView(appButton("← Back") { showHome() }, LinearLayout.LayoutParams(-2, 46))
+        p.addView(textLine(title, 28f, true)); return p
+    }
+    private fun showSettings() {
+        currentPage = "settings"
+        val p = infoPage("Settings")
+        p.addView(textLine("Appearance", 17f, true))
+        p.addView(textLine("Choose the theme used throughout Snapshots.", 14f).apply { setTextColor(secondaryText()) })
+        p.addView(appButton("Change theme  ·  " + if (darkTheme) "Dark" else "Light") {
+            val opts = arrayOf("Light", "Dark", "System default")
+            AlertDialog.Builder(this).setTitle("Appearance").setItems(opts) { _, which ->
+                darkTheme = when (which) { 1 -> true; 2 -> (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES; else -> false }
+                getSharedPreferences("snapshots", MODE_PRIVATE).edit().putString("theme", if (darkTheme) "dark" else "light").apply()
+                showSettings()
+            }.show()
+        }, LinearLayout.LayoutParams(-1, 52))
+        p.addView(textLine("Recording", 17f, true))
+        p.addView(textLine("Choose HD or Full HD when starting a recording. Independent webpage rendering and recording resolution are still being developed.", 14f).apply { setTextColor(secondaryText()) })
+        setContentView(p)
+    }
+    private fun showInfo(title: String) {
+        currentPage = title.lowercase()
+        val p = infoPage(title)
+        val content = when (title) {
+            "FAQ" -> listOf(
+                "What is Snapshots?" to "A browser and website-capture app by Christo Way.",
+                "Can I capture a full webpage?" to "Choose Snap, then Full webpage. This feature is experimental and may not work on every long or dynamically loaded page.",
+                "Can I choose Mobile, Tablet and Desktop?" to "Yes. Choose a mode in the browser. Rendering accuracy is still being tested.",
+                "Where are my captures saved?" to "Open Captures from the browser toolbar to view saved images and MP4 videos."
+            )
+            "About" -> listOf("About Snapshots" to "Snapshots is a website browser and capture tool developed by Christo Way. It brings webpage browsing, snapshots and video recordings into one focused Android app. This Android build is an early proof of concept.")
+            else -> listOf("Snapshots Support" to "Support contact details will be published before the public release. For now, consult the FAQ and include your Android version and steps to reproduce when reporting an issue.")
+        }
+        content.forEach { (q,a) -> p.addView(textLine(q, 16f, true)); p.addView(textLine(a, 14f).apply { setTextColor(secondaryText()) }) }
+        setContentView(p)
+    }
+    private fun toggleTheme() {
+        darkTheme = !darkTheme
+        getSharedPreferences("snapshots", MODE_PRIVATE).edit().putString("theme", if (darkTheme) "dark" else "light").apply()
+        if (currentPage == "browser") { applyThemeToBrowser(); setContentView(browserRoot) } else if (currentPage == "settings") showSettings() else showHome()
+    }
+    private fun applyThemeToBrowser() {
+        browserRoot.setBackgroundColor(pageBackground()); toolbar.setBackgroundColor(pageBackground())
+        pageFrame?.setBackgroundColor(pageBackground()); status.setTextColor(secondaryText())
+    }
+
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
@@ -482,8 +593,11 @@ class MainActivity : Activity() {
             stopRecording()
             return
         }
-        if (::webView.isInitialized && webView.canGoBack()) webView.goBack()
-        else super.onBackPressed()
+        when (currentPage) {
+            "browser" -> showHome()
+            "home" -> super.onBackPressed()
+            else -> showHome()
+        }
     }
 
     override fun onDestroy() {
