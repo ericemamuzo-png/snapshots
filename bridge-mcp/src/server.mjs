@@ -1,9 +1,7 @@
 import { createServer } from "node:http";
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { z } from "zod";
 
+const PROTOCOL_VERSION = "2025-06-18";
 const COMMANDS = [
   "device.status",
   "app.navigate",
@@ -29,7 +27,8 @@ const sendJson = (res, status, data) => {
     "content-type": "application/json; charset=utf-8",
     "content-length": Buffer.byteLength(body),
     "cache-control": "no-store",
-    "x-content-type-options": "nosniff"
+    "x-content-type-options": "nosniff",
+    "mcp-protocol-version": PROTOCOL_VERSION
   });
   res.end(body);
 };
@@ -43,6 +42,12 @@ async function readBody(req) {
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
+const rpcError = (id, code, message) => ({
+  jsonrpc: "2.0",
+  id: id ?? null,
+  error: { code, message }
+});
+const rpcResult = (id, result) => ({ jsonrpc: "2.0", id, result });
 
 export function createBridgeMcpServer({
   accessToken = process.env.MCP_ACCESS_TOKEN,
@@ -51,7 +56,12 @@ export function createBridgeMcpServer({
   fetchImpl = fetch
 } = {}) {
   if (!accessToken || accessToken.length < 32) throw new Error("MCP_ACCESS_TOKEN must be at least 32 characters.");
-  if (!relayBaseUrl || !/^https:\/\//.test(relayBaseUrl)) throw new Error("RELAY_BASE_URL must use HTTPS.");
+  let relayOrigin;
+  try { relayOrigin = new URL(relayBaseUrl); } catch { relayOrigin = null; }
+  if (!relayOrigin || relayOrigin.protocol !== "https:" || !relayOrigin.hostname ||
+      relayOrigin.username || relayOrigin.password || relayOrigin.search || relayOrigin.hash) {
+    throw new Error("RELAY_BASE_URL must be a valid HTTPS relay URL.");
+  }
   if (!relayControlToken || relayControlToken.length < 32) throw new Error("RELAY_CONTROL_TOKEN must be at least 32 characters.");
 
   const relayRequest = async (path, payload) => {
@@ -72,66 +82,76 @@ export function createBridgeMcpServer({
     return data;
   };
 
-  const makeMcp = () => {
-    const mcp = new McpServer({ name: "snapshots-test-bridge", version: "0.1.0" });
-
-    mcp.tool(
-      "create_pairing_code",
-      "Create a one-time, five-minute pairing code. The user must enter it in the Snapshots debug build on their Android device.",
-      {},
-      async () => {
-        try {
-          const result = await relayRequest("/v1/pairings", {});
-          return { content: [{ type: "text", text: JSON.stringify(result) }] };
-        } catch (error) {
-          return { isError: true, content: [{ type: "text", text: error.message }] };
-        }
+  const toolDefinitions = [
+    {
+      name: "create_pairing_code",
+      description: "Create a one-time, five-minute pairing code. The user must enter it in the Snapshots debug build on their Android device.",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false }
+    },
+    {
+      name: "run_snapshots_command",
+      description: "Send one allow-listed test command to a paired Snapshots device. Commands expire within 20 seconds and return the device's structured response.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          device_id: { type: "string", format: "uuid" },
+          command: { type: "string", enum: COMMANDS },
+          args: { type: "object", additionalProperties: true }
+        },
+        required: ["device_id", "command"],
+        additionalProperties: false
       }
-    );
+    },
+    {
+      name: "revoke_snapshots_device",
+      description: "Immediately revoke a paired device token and close its active relay connection.",
+      inputSchema: {
+        type: "object",
+        properties: { device_id: { type: "string", format: "uuid" } },
+        required: ["device_id"],
+        additionalProperties: false
+      }
+    }
+  ];
 
-    mcp.tool(
-      "run_snapshots_command",
-      "Send one allow-listed test command to a paired Snapshots device. Commands expire within 20 seconds and return the device's structured response.",
-      {
-        device_id: z.string().uuid(),
-        command: z.enum(COMMANDS),
-        args: z.record(z.string(), z.unknown()).optional()
-      },
-      async ({ device_id, command, args = {} }) => {
+  const callTool = async (name, args = {}) => {
+    if (!args || typeof args !== "object" || Array.isArray(args)) {
+      return { isError: true, content: [{ type: "text", text: "Tool arguments must be a JSON object." }] };
+    }
+    try {
+      if (name === "create_pairing_code") {
+        const result = await relayRequest("/v1/pairings", {});
+        return { content: [{ type: "text", text: JSON.stringify(result) }] };
+      }
+      if (name === "run_snapshots_command") {
+        const { device_id, command, args: commandArgs = {} } = args;
+        if (typeof device_id !== "string" || !/^[0-9a-f-]{36}$/i.test(device_id) ||
+            !COMMANDS.includes(command) || !commandArgs ||
+            typeof commandArgs !== "object" || Array.isArray(commandArgs)) {
+          return { isError: true, content: [{ type: "text", text: "Invalid device ID, command, or command arguments." }] };
+        }
         const request = {
           id: randomUUID(),
           command,
           expires_at: Date.now() + 20_000,
-          args
+          args: commandArgs
         };
-        try {
-          const result = await relayRequest("/v1/commands", { device_id, request });
-          return { content: [{ type: "text", text: JSON.stringify(result) }] };
-        } catch (error) {
-          return { isError: true, content: [{ type: "text", text: error.message }] };
-        }
+        const result = await relayRequest("/v1/commands", { device_id, request });
+        return { content: [{ type: "text", text: JSON.stringify(result) }] };
       }
-    );
-
-    mcp.tool(
-      "revoke_snapshots_device",
-      "Immediately revoke a paired device token and close its active relay connection.",
-      { device_id: z.string().uuid() },
-      async ({ device_id }) => {
-        try {
-          const result = await relayRequest("/v1/devices/" + device_id + "/revoke", {});
-          return { content: [{ type: "text", text: JSON.stringify(result) }] };
-        } catch (error) {
-          return { isError: true, content: [{ type: "text", text: error.message }] };
+      if (name === "revoke_snapshots_device") {
+        const deviceId = args.device_id;
+        if (typeof deviceId !== "string" || !/^[0-9a-f-]{36}$/i.test(deviceId)) {
+          return { isError: true, content: [{ type: "text", text: "A valid device ID is required." }] };
         }
+        const result = await relayRequest("/v1/devices/" + deviceId + "/revoke", {});
+        return { content: [{ type: "text", text: JSON.stringify(result) }] };
       }
-    );
-    return mcp;
+      return { isError: true, content: [{ type: "text", text: "Unknown tool." }] };
+    } catch (error) {
+      return { isError: true, content: [{ type: "text", text: error.message || "Tool execution failed." }] };
+    }
   };
-
-  const mcp = makeMcp();
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-  const mcpReady = mcp.connect(transport);
 
   const httpServer = createServer(async (req, res) => {
     const url = new URL(req.url || "/", "http://mcp.local");
@@ -144,6 +164,9 @@ export function createBridgeMcpServer({
     if (!safeEqual(bearer(req), accessToken)) {
       return sendJson(res, 401, { error: "unauthorized" });
     }
+    if (req.headers.origin) {
+      return sendJson(res, 403, { error: "browser_origin_not_allowed" });
+    }
 
     let body;
     try {
@@ -151,16 +174,38 @@ export function createBridgeMcpServer({
     } catch {
       return sendJson(res, 400, { error: "invalid_json" });
     }
-
-    try {
-      await mcpReady;
-      await transport.handleRequest(req, res, body);
-    } catch (error) {
-      if (process.env.NODE_ENV === "test") {
-        process.stderr.write("MCP test diagnostic: " + (error?.stack || error?.message || "unknown error") + "\\n");
-      }
-      if (!res.headersSent) sendJson(res, 500, { error: "mcp_request_failed" });
+    if (!body || body.jsonrpc !== "2.0" || typeof body.method !== "string") {
+      return sendJson(res, 400, rpcError(body?.id, -32600, "Invalid JSON-RPC request."));
     }
+
+    if (body.method.startsWith("notifications/")) {
+      res.writeHead(202, { "cache-control": "no-store" });
+      return res.end();
+    }
+    if (!Object.prototype.hasOwnProperty.call(body, "id")) {
+      return sendJson(res, 400, rpcError(null, -32600, "A request ID is required."));
+    }
+
+    if (body.method === "initialize") {
+      const requested = body.params?.protocolVersion;
+      const supported = requested === PROTOCOL_VERSION ? requested : PROTOCOL_VERSION;
+      return sendJson(res, 200, rpcResult(body.id, {
+        protocolVersion: supported,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: "snapshots-test-bridge", version: "0.1.0" }
+      }));
+    }
+    if (body.method === "ping") return sendJson(res, 200, rpcResult(body.id, {}));
+    if (body.method === "tools/list") {
+      return sendJson(res, 200, rpcResult(body.id, { tools: toolDefinitions }));
+    }
+    if (body.method === "tools/call") {
+      const name = body.params?.name;
+      const args = body.params?.arguments ?? {};
+      const result = await callTool(name, args);
+      return sendJson(res, 200, rpcResult(body.id, result));
+    }
+    return sendJson(res, 200, rpcError(body.id, -32601, "Method not found."));
   });
 
   return {
