@@ -115,9 +115,12 @@ internal class DebugMainActivityHandler(
             }
             "capture.viewport" -> {
                 if (webView.url.isNullOrBlank()) throw IllegalStateException("Open a webpage before taking a snapshot.")
+                val captureStartedAt = System.currentTimeMillis()
                 invoke(activity, "saveViewportSnapshot")
                 val directory = invoke(activity, "outputDirectory", String::class.java, "image") as File
-                val latest = directory.listFiles()?.filter { it.extension.equals("png", true) }?.maxByOrNull { it.lastModified() }
+                val latest = directory.listFiles()?.filter {
+                    it.extension.equals("png", true) && it.lastModified() >= captureStartedAt - 1000
+                }?.maxByOrNull { it.lastModified() }
                 if (latest == null) throw IllegalStateException("The snapshot file was not created.")
                 JSONObject().put("saved", true)
                     .put("file_name", latest.name)
