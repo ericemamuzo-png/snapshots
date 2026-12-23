@@ -145,20 +145,13 @@ internal class DebugCommandRouter(
         private const val MAX_TRACKED_COMMAND_IDS = 500
 
         private val ALLOWED_COMMANDS = setOf(
-            "device.status", "device.disconnect",
-            "diagnostics.logs", "diagnostics.screenshot",
+            "device.status",
             "app.navigate",
             "browser.open", "browser.navigate", "browser.reload",
             "browser.back", "browser.forward", "browser.set_viewport",
             "browser.get_state", "browser.tap", "browser.scroll",
-            "browser.type_text",
-            "capture.viewport", "capture.full_page", "capture.list",
-            "capture.inspect", "capture.delete_test_item",
-            "recording.start", "recording.stop", "recording.status",
-            "video.play", "video.pause", "video.seek",
-            "video.set_speed", "video.get_state",
-            "gallery.open", "gallery.open_item",
-            "image.zoom", "image.pan", "image.reset"
+            "capture.viewport", "capture.list",
+            "gallery.open"
         )
 
         private val ALLOWED_APP_PAGES = setOf(
