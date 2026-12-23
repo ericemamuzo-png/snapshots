@@ -7,7 +7,7 @@ Status: design contract; not yet implemented or connected to ChatGPT.
 The repository now contains three separate prototype layers:
 
 - Android debug source set: pairing-code exchange client, in-memory pairing session, outbound WSS transport, on-device pairing screen, and an allow-listed UI command handler.
-- `bridge-relay/`: Node relay with one-time pairing codes, hashed per-device tokens, command forwarding, response correlation, rate limits, and revocation.
+- `bridge-relay/`: Node relay with one-time pairing codes, hashed per-device tokens (12-hour expiry), command forwarding, response correlation, rate limits, and revocation.
 - `bridge-mcp/`: stateless Streamable HTTP MCP service with tools to create a pairing code, run an allow-listed command, and revoke a device.
 
 The relay stores pairing and device state in memory. Restarting it invalidates all active pairings and tokens. It is prototype-only and has not been deployed. The MCP service has not been connected to ChatGPT or an API agent.
