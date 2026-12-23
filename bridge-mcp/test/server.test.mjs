@@ -108,5 +108,5 @@ test("MCP rejects a non-HTTPS relay URL at startup", () => {
   assert.throws(() => createBridgeMcpServer({
     ...ENV,
     relayBaseUrl: "http://relay.example"
-  }), /must use HTTPS/);
+  }), /valid HTTPS relay URL/);
 });
