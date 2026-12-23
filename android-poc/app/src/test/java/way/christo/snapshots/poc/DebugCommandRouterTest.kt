@@ -119,6 +119,28 @@ class DebugCommandRouterTest {
         assertEquals(1, handler.calls)
     }
 
+    @Test fun transportRejectsInsecureRelayScheme() {
+        val handler = RecordingHandler()
+        val router = DebugCommandRouter(handler) { 10_000L }
+        val transport = DebugBridgeTransport(router, object : DebugBridgeTransport.Listener {
+            override fun onStateChanged(state: DebugBridgeTransport.State, detail: String?) {}
+        })
+
+        assertFalse(transport.connect("ws://relay.example/socket", "short-lived-token"))
+        assertEquals(DebugBridgeTransport.State.DISCONNECTED, transport.currentState())
+    }
+
+    @Test fun transportRejectsRelayUrlWithQueryParameters() {
+        val handler = RecordingHandler()
+        val router = DebugCommandRouter(handler) { 10_000L }
+        val transport = DebugBridgeTransport(router, object : DebugBridgeTransport.Listener {
+            override fun onStateChanged(state: DebugBridgeTransport.State, detail: String?) {}
+        })
+
+        assertFalse(transport.connect("wss://relay.example/socket?token=secret", "short-lived-token"))
+        assertEquals(DebugBridgeTransport.State.DISCONNECTED, transport.currentState())
+    }
+
     @Test fun malformedJsonIsRejected() {
         val handler = RecordingHandler()
         val router = DebugCommandRouter(handler) { 10_000L }
