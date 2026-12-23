@@ -3,7 +3,7 @@ name: Android capture POC build
 on:
   push:
     branches:
-      - android-capture-poc
+      - main
     paths:
       - "android-poc/**"
       - ".github/workflows/android-poc-build.yml"
