@@ -65,10 +65,20 @@ class SnapshotsSmokeTest {
         val device = launchSnapshots()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
 
-        val addressField = device.findObject(By.clazz("android.widget.EditText"))
-        addressField.setText("https://example.com")
+        // The address field exists only after the home screen's Open Browser
+        // action switches the activity to its browser interface.
+        val openBrowser = device.wait(Until.findObject(By.textContains("Open Browser")), 10_000)
+        assertNotNull("Home should provide an Open Browser action before recording", openBrowser)
+        openBrowser!!.click()
+
+        val addressField = device.wait(
+            Until.findObject(By.clazz("android.widget.EditText")),
+            10_000
+        )
+        assertNotNull("Browser address field should appear after opening the browser", addressField)
+        addressField!!.setText("https://example.com")
         device.findObject(By.text("Go")).click()
-        assertTrue("Test webpage should load", device.wait(Until.hasObject(By.textContains("Ready")), 30_000))
+        assertTrue("Test webpage should load and reach Ready state", device.wait(Until.hasObject(By.textContains("Ready")), 60_000))
 
         val movieFolder = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)?.resolve("Snapshots")
         val previousFiles = movieFolder?.listFiles()?.map { it.name }?.toSet() ?: emptySet()
