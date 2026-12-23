@@ -3,10 +3,7 @@ package way.christo.snapshots.poc
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
-import android.content.Intent
 import android.media.MediaRecorder
-import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.os.Environment
 import android.view.GestureDetector
@@ -58,10 +55,10 @@ class MainActivity : Activity() {
     private lateinit var toolbar: LinearLayout
     private lateinit var status: TextView
     private lateinit var recordButton: Button
-    private var projectionManager: MediaProjectionManager? = null
-    private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var recorder: MediaRecorder? = null
+    private var recordingPresentation: android.app.Presentation? = null
+    private var recordingWebView: WebView? = null
     private var recordingFile: File? = null
     private var recording = false
     private var chosenWidth = 1280
@@ -72,17 +69,12 @@ class MainActivity : Activity() {
     private var targetViewportHeight = 0
     private var mobileUserAgent = ""
 
-    companion object {
-        private const val REQUEST_CAPTURE = 4102
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.statusBarColor = Color.WHITE
         window.navigationBarColor = Color.WHITE
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-        projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         darkTheme = getSharedPreferences("snapshots", MODE_PRIVATE).getString("theme", "light") == "dark"
         buildInterface()
         showHome()
@@ -251,6 +243,19 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.WHITE)
         }
         mobileUserAgent = webView.settings.userAgentString
+        webView.setOnTouchListener { _, event ->
+            val captureBrowser = recordingWebView
+            if (recording && captureBrowser != null && webView.width > 0 && webView.height > 0) {
+                val forwarded = MotionEvent.obtain(event)
+                forwarded.setLocation(
+                    event.x * captureBrowser.width / webView.width,
+                    event.y * captureBrowser.height / webView.height
+                )
+                captureBrowser.dispatchTouchEvent(forwarded)
+                forwarded.recycle()
+            }
+            false
+        }
         pageFrame = FrameLayout(this).apply {
             clipChildren = true
             clipToPadding = true
@@ -766,92 +771,128 @@ class MainActivity : Activity() {
     }
 
     private fun chooseResolutionAndStart() {
-        // The previous MediaProjection implementation mirrored the phone display.
-        // Keep it disabled until the app-owned webpage-only recording pipeline is integrated.
-        toast("Website-only recording is being rebuilt. This build will not record your phone screen.")
+        if (webView.url.isNullOrBlank()) {
+            toast("Open a webpage before recording.")
+            return
+        }
+        val choices = arrayOf("HD · 1280 × 720", "Full HD · 1920 × 1080")
+        AlertDialog.Builder(this)
+            .setTitle("Website recording quality")
+            .setItems(choices) { _, which ->
+                if (which == 0) { chosenWidth = 1280; chosenHeight = 720 }
+                else { chosenWidth = 1920; chosenHeight = 1080 }
+                startWebpageRecording()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
-    @Deprecated("Activity result API retained for Android 9 proof of concept compatibility")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_CAPTURE || resultCode != RESULT_OK || data == null) return
+    /**
+     * Records a private Presentation display containing a second WebView.
+     * The virtual display is connected only to MediaRecorder's surface: it never
+     * mirrors the phone display or captures Snapshots controls/system UI.
+     */
+    private fun startWebpageRecording() {
+        if (recording || virtualDisplay != null) return
+        val sourceUrl = webView.url ?: return
         try {
-            projection = projectionManager?.getMediaProjection(resultCode, data)
-            startNativeRecording()
+            val output = File(outputDirectory("video"), fileName("mp4"))
+            recordingFile = output
+            val mediaRecorder = if (android.os.Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
+            recorder = mediaRecorder
+            mediaRecorder.setVideoSource(MediaRecorder.VideoSource.SURFACE)
+            mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            mediaRecorder.setOutputFile(output.absolutePath)
+            mediaRecorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+            mediaRecorder.setVideoSize(chosenWidth, chosenHeight)
+            mediaRecorder.setVideoFrameRate(30)
+            mediaRecorder.setVideoEncodingBitRate(if (chosenWidth >= 1920) 10_000_000 else 6_000_000)
+            mediaRecorder.prepare()
+
+            val displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+            virtualDisplay = displayManager.createVirtualDisplay(
+                "Snapshots-Webpage-Recording",
+                chosenWidth,
+                chosenHeight,
+                160,
+                mediaRecorder.surface,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
+            ) ?: throw IllegalStateException("Android could not create the private recording display.")
+
+            val display = virtualDisplay?.display
+                ?: throw IllegalStateException("The private recording display is unavailable.")
+            val capturePresentation = object : android.app.Presentation(this, display) {
+                override fun onCreate(savedInstanceState: Bundle?) {
+                    super.onCreate(savedInstanceState)
+                    val captureBrowser = WebView(this@MainActivity).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.loadsImagesAutomatically = true
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = false
+                        settings.userAgentString = webView.settings.userAgentString
+                        settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                status.post { status.text = "Recording webpage · ${chosenWidth} × ${chosenHeight}" }
+                            }
+                        }
+                        webChromeClient = WebChromeClient()
+                        setBackgroundColor(Color.WHITE)
+                    }
+                    recordingWebView = captureBrowser
+                    setContentView(captureBrowser)
+                    captureBrowser.loadUrl(sourceUrl)
+                }
+            }
+            recordingPresentation = capturePresentation
+            capturePresentation.show()
+            mediaRecorder.start()
+            recording = true
+            recordButton.text = "Stop"
+            bottomRecordButton.text = "Stop"
+            status.text = "Recording webpage · ${chosenWidth} × ${chosenHeight}"
+            toast("Website-only recording started. Phone controls are not included.")
         } catch (error: Exception) {
-            toast("Could not start recording: ${error.message}")
+            cleanupRecording()
+            recordingFile?.delete()
+            recordingFile = null
+            toast("Could not start website recording: ${error.message}")
         }
     }
 
-    private fun startNativeRecording() {
-        val dir = outputDirectory("video")
-        recordingFile = File(dir, fileName("mp4"))
-        val density = resources.displayMetrics.densityDpi
-        val mediaRecorder = if (android.os.Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
-        recorder = mediaRecorder
-        mediaRecorder.setVideoSource(MediaRecorder.VideoSource.SURFACE)
-        mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-        mediaRecorder.setOutputFile(recordingFile!!.absolutePath)
-        mediaRecorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
-        mediaRecorder.setVideoSize(chosenWidth, chosenHeight)
-        mediaRecorder.setVideoFrameRate(30)
-        mediaRecorder.setVideoEncodingBitRate(6_000_000)
-        mediaRecorder.prepare()
-        // Hide Snapshots chrome before projection starts so the MP4 contains only the webpage.
-        toolbar.visibility = View.GONE
-        window.decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-        val surface = mediaRecorder.surface
-        virtualDisplay = projection?.createVirtualDisplay(
-            "SnapshotsCapture", chosenWidth, chosenHeight, density,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            surface, null, null
-        )
-        mediaRecorder.start()
-        recording = true
-        recordButton.text = "STOP"
-        bottomRecordButton.text = "Stop"
-        status.text = "Recording webpage at ${chosenWidth} × ${chosenHeight}"
-        toast("Recording started. Scroll the page normally.")
-    }
-
     private fun stopRecording() {
+        val output = recordingFile
+        var saved = false
         try {
-            virtualDisplay?.release()
-            virtualDisplay = null
             recorder?.stop()
-            recorder?.reset()
-            recorder?.release()
-            recorder = null
-            projection?.stop()
-            projection = null
-            recording = false
-            toolbar.visibility = View.VISIBLE
-            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
-            recordButton.text = "RECORD"
-        bottomRecordButton.text = "Record"
-            bottomRecordButton.text = "Record"
-            val path = recordingFile?.absolutePath ?: "unknown"
-            status.text = "Saved video: ${recordingFile?.name}"
-            toast("Recording saved: $path")
+            saved = output?.exists() == true && (output?.length() ?: 0L) > 1024L
         } catch (error: Exception) {
-            toast("Recording could not be finalized: ${error.message}")
+            toast("Recording was too short or could not be finalized.")
+        } finally {
             cleanupRecording()
+        }
+        if (saved && output != null) {
+            status.text = "Saved video: ${output.name}"
+            toast("Website recording saved")
+        } else {
+            output?.delete()
+            toast("No usable recording was saved. Record for at least a few seconds.")
         }
     }
 
     private fun cleanupRecording() {
+        try { recordingPresentation?.dismiss() } catch (_: Exception) {}
+        try { recordingWebView?.stopLoading(); recordingWebView?.destroy() } catch (_: Exception) {}
         try { virtualDisplay?.release() } catch (_: Exception) {}
         try { recorder?.reset(); recorder?.release() } catch (_: Exception) {}
-        try { projection?.stop() } catch (_: Exception) {}
+        recordingPresentation = null
+        recordingWebView = null
         virtualDisplay = null
         recorder = null
-        projection = null
         recording = false
-        toolbar.visibility = View.VISIBLE
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
-        recordButton.text = "RECORD"
+        if (::recordButton.isInitialized) recordButton.text = "Record"
+        if (::bottomRecordButton.isInitialized) bottomRecordButton.text = "Record"
     }
 
     private fun pageBackground() = if (darkTheme) 0xFF111111.toInt() else Color.WHITE
