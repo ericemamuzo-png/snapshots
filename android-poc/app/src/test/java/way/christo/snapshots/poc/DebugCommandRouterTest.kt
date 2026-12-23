@@ -107,6 +107,18 @@ class DebugCommandRouterTest {
         assertEquals(0, handler.calls)
     }
 
+    @Test fun repeatedCommandIdIsRejected() {
+        val handler = RecordingHandler()
+        val router = DebugCommandRouter(handler) { 10_000L }
+
+        val first = JSONObject(router.route(request("device.status", id = "same-id")))
+        val second = JSONObject(router.route(request("device.status", id = "same-id")))
+
+        assertTrue(first.getBoolean("ok"))
+        assertEquals("replayed_command", second.getJSONObject("error").getString("code"))
+        assertEquals(1, handler.calls)
+    }
+
     @Test fun malformedJsonIsRejected() {
         val handler = RecordingHandler()
         val router = DebugCommandRouter(handler) { 10_000L }
