@@ -5,8 +5,8 @@ import { createRelayServer } from "../src/server.mjs";
 
 const CONTROL = "test-control-token-that-is-long-enough-1234567890";
 
-async function fixture() {
-  const relay = createRelayServer({ controlToken: CONTROL, publicWssUrl: "wss://relay.example" });
+async function fixture(options = {}) {
+  const relay = createRelayServer({ controlToken: CONTROL, publicWssUrl: "wss://relay.example", ...options });
   const address = await relay.listen(0, "127.0.0.1");
   const base = "http://127.0.0.1:" + address.port;
   return { relay, base, close: () => relay.close() };
@@ -45,6 +45,26 @@ test("pairing code is one-time and returns a device token", async (t) => {
 
   const replay = await post(f.base, "/v1/pairings/exchange", { code: pairing_code });
   assert.equal(replay.status, 401);
+});
+
+test("paired device tokens expire after twelve hours", async (t) => {
+  let clock = 1_800_000_000_000;
+  const f = await fixture({ now: () => clock }); t.after(f.close);
+  const created = await post(f.base, "/v1/pairings", {}, auth);
+  const { pairing_code } = await created.json();
+  const exchanged = await post(f.base, "/v1/pairings/exchange", { code: pairing_code });
+  assert.equal(exchanged.status, 201);
+  const device = await exchanged.json();
+  assert.equal(device.expires_at, clock + 12 * 60 * 60 * 1000);
+  clock += 12 * 60 * 60 * 1000 + 1;
+  const reconnect = new WebSocket(("ws://" + new URL(f.base).host + device.websocket_path), {
+    headers: { authorization: "Bearer " + device.device_token }
+  });
+  const rejected = await new Promise((resolve) => {
+    reconnect.once("unexpected-response", (_request, response) => resolve(response.statusCode));
+    reconnect.once("error", () => resolve(401));
+  });
+  assert.equal(rejected, 401);
 });
 
 test("authenticated relay forwards allow-listed commands and matches response IDs", async (t) => {
