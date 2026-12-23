@@ -231,10 +231,10 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
       width, height, deviceScaleFactor: scale, mobile: width <= 600,
       screenWidth: width, screenHeight: height,
     });
-    const effectiveScale = Math.min(scale, 4096 / width, 4096 / height);
+    const effectiveScale = Math.min(scale, 1600 / width, 1200 / height);
     await connection.send("Page.startScreencast", {
       format: "jpeg",
-      quality: 78,
+      quality: 60,
       maxWidth: Math.max(320, Math.floor(width * effectiveScale)),
       maxHeight: Math.max(320, Math.floor(height * effectiveScale)),
       everyNthFrame: 1,
