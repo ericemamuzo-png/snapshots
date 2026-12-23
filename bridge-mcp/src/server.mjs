@@ -137,7 +137,28 @@ export function createBridgeMcpServer({
           args: commandArgs
         };
         const result = await relayRequest("/v1/commands", { device_id, request });
-        return { content: [{ type: "text", text: JSON.stringify(result) }] };
+        const content = [{ type: "text", text: JSON.stringify(result) }];
+        const artifactId = result?.result?.artifact?.artifact_id;
+        if (command === "capture.viewport" && typeof artifactId === "string" &&
+            /^[0-9a-f-]{36}$/i.test(artifactId)) {
+          const artifactResponse = await fetchImpl(
+            relayBaseUrl.replace(/\/$/, "") + "/v1/devices/" + device_id + "/artifacts/" + artifactId,
+            {
+              method: "GET",
+              headers: { authorization: "Bearer " + relayControlToken, accept: "image/jpeg" },
+              signal: AbortSignal.timeout(15_000)
+            }
+          );
+          if (!artifactResponse.ok) throw new Error("The screenshot preview could not be retrieved.");
+          const mimeType = artifactResponse.headers.get("content-type") || "image/jpeg";
+          if (mimeType !== "image/jpeg") throw new Error("The relay returned an unsupported image type.");
+          const imageBytes = Buffer.from(await artifactResponse.arrayBuffer());
+          if (!imageBytes.length || imageBytes.length > 4 * 1024 * 1024) {
+            throw new Error("The screenshot preview has an invalid size.");
+          }
+          content.push({ type: "image", data: imageBytes.toString("base64"), mimeType });
+        }
+        return { content };
       }
       if (name === "revoke_snapshots_device") {
         const deviceId = args.device_id;
