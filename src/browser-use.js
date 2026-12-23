@@ -217,14 +217,18 @@ export async function captureBrowserUseStandalone(env, url, width, height, scale
 
 export async function streamBrowserUseRecording(env, sessionId, targetId, width, height, scale, duration, autoScroll, scrollSpeed, onFrame) {
   let connection;
-  let frameDelivery=Promise.resolve();
+  let frameDelivery = Promise.resolve();
   try {
     connection = await connectBrowserUseSession(env, sessionId, targetId, message => {
       if (message.method !== "Page.screencastFrame") return;
       const params = message.params || {};
-      const acknowledge=()=>params.sessionId?connection?.send("Page.screencastFrameAck",{sessionId:params.sessionId}).catch(()=>{}):undefined;
-      const captureTimestamp=Number.isFinite(params.metadata?.timestamp)?params.metadata.timestamp:null;
-      if(params.data) frameDelivery=frameDelivery.then(()=>onFrame(params.data,captureTimestamp)).then(acknowledge,()=>{try{connection?.socket.close();}catch{}});
+      const acknowledge = () => params.sessionId
+        ? connection?.send("Page.screencastFrameAck", { sessionId: params.sessionId }).catch(() => {})
+        : undefined;
+      const captureTimestamp = Number.isFinite(params.metadata?.timestamp) ? params.metadata.timestamp : null;
+      if (params.data) frameDelivery = frameDelivery.then(() => onFrame(params.data, captureTimestamp)).then(acknowledge, () => {
+        try { connection?.socket.close(); } catch {}
+      });
       else acknowledge();
     });
     await connection.send("Page.enable");
@@ -232,133 +236,92 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
       width, height, deviceScaleFactor: scale, mobile: width <= 600,
       screenWidth: width, screenHeight: height,
     });
+
+    // Select the scroll container before recording without moving the page.
+    if (autoScroll) {
+      const targetResult = await connection.send("Runtime.evaluate", {
+        expression: \`(() => {
+          const html = document.documentElement, body = document.body;
+          const root = document.scrollingElement || html, candidates = [];
+          const add = el => {
+            if (!el || candidates.some(item => item.el === el)) return;
+            const rect = el.getBoundingClientRect();
+            const max = Math.max(0, el.scrollHeight - el.clientHeight);
+            const h = Math.max(0, Math.min(rect.bottom, innerHeight) - Math.max(rect.top, 0));
+            const w = Math.max(0, Math.min(rect.right, innerWidth) - Math.max(rect.left, 0));
+            if (max > 1 && h > 20 && w > 20) candidates.push({el,max,area:h*w,isRoot:el===root||el===html||el===body});
+          };
+          add(root); add(html); add(body);
+          for (const el of document.querySelectorAll("*")) if (/(auto|scroll|overlay)/.test(getComputedStyle(el).overflowY)) add(el);
+          candidates.sort((a,b)=>(b.max*Math.sqrt(b.area)*(b.isRoot?1.15:1))-(a.max*Math.sqrt(a.area)*(a.isRoot?1.15:1)));
+          if (!candidates.length) return {ok:false,reason:"No visible scrollable element has remaining content."};
+          window.__snapshotsAutoScrollTarget=candidates[0].el;
+          return {ok:true};
+        })()\`,
+        returnByValue: true,
+        userGesture: true,
+      });
+      const target = targetResult.result?.value || targetResult.result?.result?.value || {};
+      if (!target.ok) throw new Error("Automatic scrolling could not start. " + String(target.reason || "No scrollable element was found."));
+    }
+
     const effectiveScale = Math.min(scale, 1600 / width, 1200 / height);
     await connection.send("Page.startScreencast", {
-      format: "jpeg",
-      quality: 60,
+      format: "jpeg", quality: 60,
       maxWidth: Math.max(320, Math.floor(width * effectiveScale)),
       maxHeight: Math.max(320, Math.floor(height * effectiveScale)),
       everyNthFrame: 1,
     });
-    const durationMs = duration * 1000;
-    let scrollCompleted = false;
+
     if (autoScroll) {
       const scrollResult = await connection.send("Runtime.evaluate", {
-        expression: `(async () => {
-          const html = document.documentElement;
-          const body = document.body;
-          const docRoot = document.scrollingElement || html;
-          const getTop = el => el === docRoot || el === html || el === body
-            ? (window.scrollY || docRoot.scrollTop || html.scrollTop || body?.scrollTop || 0)
-            : el.scrollTop;
-          const setTop = (el, value) => {
-            if (el === docRoot || el === html || el === body) {
-              window.scrollTo(0, value);
-              if (docRoot) docRoot.scrollTop = value;
-            } else el.scrollTop = value;
-          };
-          const describe = el => ({
-            tag: el.tagName, id: el.id || "",
-            className: typeof el.className === "string" ? el.className.slice(0, 100) : "",
-            clientHeight: el.clientHeight, scrollHeight: el.scrollHeight
-          });
-          const candidates = [];
-          const add = el => {
-            if (!el || candidates.some(c => c.el === el)) return;
-            const rect = el.getBoundingClientRect();
-            const max = Math.max(0, el.scrollHeight - el.clientHeight);
-            const vh = Math.max(0, Math.min(rect.bottom, innerHeight) - Math.max(rect.top, 0));
-            const vw = Math.max(0, Math.min(rect.right, innerWidth) - Math.max(rect.left, 0));
-            if (max > 8 && vh > 20 && vw > 20) candidates.push({ el, max, area: vh * vw, root: el === docRoot || el === html || el === body });
-          };
-          add(docRoot); add(html); add(body);
-          for (const el of document.querySelectorAll("*")) {
-            if (/(auto|scroll|overlay)/.test(getComputedStyle(el).overflowY)) add(el);
-          }
-          candidates.sort((a, b) => b.max * Math.sqrt(b.area) - a.max * Math.sqrt(a.area));
-          if (!candidates.length) return { ok: false, reason: "No visible scrollable element has remaining content." };
-          let chosen = null;
-          for (const candidate of candidates) {
-            const el = candidate.el, start = getTop(el);
-            setTop(el, Math.min(candidate.max, start + 48));
-            await new Promise(resolve => setTimeout(resolve, 90));
-            const moved = getTop(el) > start + 1;
-            setTop(el, start);
-            await new Promise(resolve => requestAnimationFrame(resolve));
-            if (moved) { chosen = { ...candidate, start }; break; }
-          }
-          if (!chosen) return {
-            ok: false,
-            reason: "Scrollable elements were found, but none accepted a programmatic scroll.",
-            candidates: candidates.slice(0, 5).map(c => ({ ...describe(c.el), max: c.max, root: c.root }))
-          };
-
-          const el = chosen.el, startTop = getTop(el);
-          const save = node => ({
-            value: node.style.getPropertyValue("scroll-behavior"),
-            priority: node.style.getPropertyPriority("scroll-behavior")
-          });
-          const restore = (node, saved) => saved.value
-            ? node.style.setProperty("scroll-behavior", saved.value, saved.priority)
-            : node.style.removeProperty("scroll-behavior");
-          const savedEl = save(el), savedHtml = save(html), savedBody = body ? save(body) : null;
-          el.style.setProperty("scroll-behavior", "auto", "important");
-          html.style.setProperty("scroll-behavior", "auto", "important");
-          body?.style.setProperty("scroll-behavior", "auto", "important");
-
-          const scrollStepPx = 2;
-          const scrollStepsPerSecond = ${scrollSpeed};
-          let stableBottomChecks = 0, scrollTimedOut = false;
-          let lastFrameAt = performance.now(), stepAccumulator = 0;
-          const scrollStartedAt = lastFrameAt;
-          while (stableBottomChecks < 4) {
-            if (performance.now() - scrollStartedAt > 180000) { scrollTimedOut = true; break; }
-            await new Promise(resolve => requestAnimationFrame(resolve));
-            const frameAt = performance.now();
-            stepAccumulator += (frameAt - lastFrameAt) * scrollStepsPerSecond / 1000;
-            lastFrameAt = frameAt;
-            const stepsDue = Math.floor(stepAccumulator);
-            let movedThisFrame = false;
-            if (stepsDue > 0) {
-              stepAccumulator -= stepsDue;
-              let currentTop = getTop(el);
-              for (let step = 0; step < stepsDue; step++) {
-                const maxNow = Math.max(0, el.scrollHeight - el.clientHeight);
-                if (currentTop >= maxNow - 1) break;
-                currentTop = Math.min(maxNow, currentTop + scrollStepPx);
-                setTop(el, currentTop);
-                movedThisFrame = true;
+        expression: \`(async () => {
+          const el=window.__snapshotsAutoScrollTarget;
+          if(!el||!el.isConnected) throw new Error("The selected scroll area is no longer available.");
+          const html=document.documentElement, body=document.body, root=document.scrollingElement||html;
+          const isRoot=el===root||el===html||el===body;
+          const getTop=()=>isRoot?(window.scrollY||root.scrollTop||0):el.scrollTop;
+          const setTop=value=>{if(isRoot)window.scrollTo(0,value);else el.scrollTop=value;};
+          const save=node=>({value:node.style.getPropertyValue("scroll-behavior"),priority:node.style.getPropertyPriority("scroll-behavior")});
+          const restore=(node,saved)=>saved.value?node.style.setProperty("scroll-behavior",saved.value,saved.priority):node.style.removeProperty("scroll-behavior");
+          const savedEl=save(el),savedHtml=save(html),savedBody=body?save(body):null;
+          el.style.setProperty("scroll-behavior","auto","important");
+          html.style.setProperty("scroll-behavior","auto","important");
+          body?.style.setProperty("scroll-behavior","auto","important");
+          const stepPx=0.1, incrementsPerSecond=\${scrollSpeed};
+          const startedAt=performance.now(); let lastFrameAt=startedAt,accumulator=0,stableBottomFrames=0,timedOut=false;
+          try {
+            while(stableBottomFrames<30) {
+              if(performance.now()-startedAt>600000){timedOut=true;break;}
+              await new Promise(resolve=>requestAnimationFrame(resolve));
+              const now=performance.now();
+              accumulator+=(now-lastFrameAt)*incrementsPerSecond/1000; lastFrameAt=now;
+              const increments=Math.floor(accumulator);
+              if(increments>0){
+                accumulator-=increments;
+                const max=Math.max(0,el.scrollHeight-el.clientHeight);
+                const top=getTop();
+                if(top<max) setTop(Math.min(max,top+increments*stepPx));
               }
+              const currentMax=Math.max(0,el.scrollHeight-el.clientHeight);
+              if(getTop()>=currentMax-0.05)stableBottomFrames++;else stableBottomFrames=0;
             }
-            if (movedThisFrame) {
-              stableBottomChecks = 0;
-            } else {
-              const maxNow = Math.max(0, el.scrollHeight - el.clientHeight);
-              if (getTop(el) >= maxNow - 1) {
-                const refreshedMax = Math.max(0, el.scrollHeight - el.clientHeight);
-                if (refreshedMax <= getTop(el) + 1) stableBottomChecks++;
-                else stableBottomChecks = 0;
-              } else stableBottomChecks = 0;
-            }
+          } finally {
+            restore(el,savedEl);restore(html,savedHtml);if(body&&savedBody)restore(body,savedBody);
+            try{delete window.__snapshotsAutoScrollTarget;}catch{}
           }
-          const finalMax = Math.max(0, el.scrollHeight - el.clientHeight);
-          setTop(el, finalMax);
-          await new Promise(resolve => setTimeout(resolve, 150));
-          restore(el, savedEl); restore(html, savedHtml);
-          if (body && savedBody) restore(body, savedBody);
-          if (scrollTimedOut) throw new Error("Automatic scrolling stopped after the two-minute safety limit.");
-          const endTop = getTop(el);
-          return { ok: endTop > startTop + 2, element: describe(el), startTop, endTop, maxScroll: finalMax, moved: endTop - startTop };
-        })()`,
+          if(timedOut)throw new Error("Automatic scrolling stopped after the ten-minute safety limit.");
+          return {ok:true};
+        })()\`,
         awaitPromise: true,
         returnByValue: true,
-        userGesture: true
-      }, autoScroll ? 190000 : durationMs + 10000);
+        userGesture: true,
+      }, 610000);
       const result = scrollResult.result?.value || scrollResult.result?.result?.value || {};
-      if (!result.ok) throw new Error("Automatic scrolling could not move the page. " + String(result.reason || "No scroll progress was recorded."));
-      scrollCompleted = true;
+      if (!result.ok) throw new Error("Automatic scrolling did not complete.");
+    } else {
+      await new Promise(resolve => setTimeout(resolve, duration * 1000));
     }
-    if (!scrollCompleted) await new Promise(resolve => setTimeout(resolve, durationMs));
     await connection.send("Page.stopScreencast").catch(() => {});
     await frameDelivery;
   } finally {
