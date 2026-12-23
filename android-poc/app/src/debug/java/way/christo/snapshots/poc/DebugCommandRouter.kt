@@ -73,10 +73,10 @@ internal class DebugCommandRouter(
         return when (command) {
             "browser.open", "browser.navigate" -> {
                 val url = args.optString("url", "")
-                val uri = try { android.net.Uri.parse(url) } catch (_: Exception) { null }
+                val uri = try { java.net.URI(url) } catch (_: Exception) { null }
                 if (url.length > 2048 || uri == null ||
                     (uri.scheme != "https" && uri.scheme != "http") ||
-                    uri.host.isNullOrBlank()
+                    uri.host.isNullOrBlank() || uri.userInfo != null
                 ) "Only valid HTTP or HTTPS website URLs are accepted." else null
             }
             "app.navigate" -> {
