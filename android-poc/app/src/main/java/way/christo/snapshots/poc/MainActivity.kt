@@ -766,17 +766,9 @@ class MainActivity : Activity() {
     }
 
     private fun chooseResolutionAndStart() {
-        val choices = arrayOf("1280 × 720 (HD)", "1920 × 1080 (Full HD)")
-        AlertDialog.Builder(this)
-            .setTitle("Recording resolution")
-            .setItems(choices) { _, which ->
-                if (which == 0) { chosenWidth = 1280; chosenHeight = 720 }
-                else { chosenWidth = 1920; chosenHeight = 1080 }
-                val intent = projectionManager?.createScreenCaptureIntent()
-                if (intent != null) startActivityForResult(intent, REQUEST_CAPTURE)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        // The previous MediaProjection implementation mirrored the phone display.
+        // Keep it disabled until the app-owned webpage-only recording pipeline is integrated.
+        toast("Website-only recording is being rebuilt. This build will not record your phone screen.")
     }
 
     @Deprecated("Activity result API retained for Android 9 proof of concept compatibility")
