@@ -23,7 +23,8 @@ internal class DebugPairingClient {
         val deviceId: String,
         val deviceToken: String,
         val websocketUrl: String,
-        val expiresAt: Long
+        val expiresAt: Long,
+        val relayBaseUrl: String
     )
 
     fun exchange(
@@ -96,7 +97,7 @@ internal class DebugPairingClient {
                         ) {
                             throw IllegalStateException("The pairing service returned invalid device details.")
                         }
-                        Result.success(PairedDevice(deviceId, token, socketUrl, expiresAt))
+                        Result.success(PairedDevice(deviceId, token, socketUrl, expiresAt, relayBaseUrl.trim().trimEnd('/')))
                     }
                 } catch (error: Exception) {
                     Result.failure(error)
