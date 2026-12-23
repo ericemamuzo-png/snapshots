@@ -27,7 +27,9 @@ const uuid = () => crypto.randomUUID();
 const readJson = async request => {
   const len=Number(request.headers.get("content-length")||0);
   if(len>MAX_MESSAGE) throw new Error("body_too_large");
-  const value=await request.json();
+  const raw=await request.text();
+  if(raw.length>MAX_MESSAGE)throw new Error("body_too_large");
+  let value;try{value=JSON.parse(raw);}catch{throw new Error("invalid_json");}
   if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("invalid_json");
   return value;
 };
@@ -77,11 +79,13 @@ export class DeviceSession extends DurableObject {
       return new Response(null,{status:101,webSocket:client});
     }
     const device=await this.ctx.storage.get("device");
-    if(!device||device.revoked||device.expires_at<=Date.now()||!equal(await sha(bearer(request)),device.token_hash))return json({error:"device_unauthorized"},401);
     if(request.method==="POST"&&url.pathname==="/artifact"){
+      if(!device||device.revoked||device.expires_at<=Date.now()||!equal(await sha(bearer(request)),device.token_hash))return json({error:"device_unauthorized"},401);
       if(request.headers.get("content-type")!=="image/jpeg")return json({error:"jpeg_required"},415);
-      const bytes=new Uint8Array(await request.arrayBuffer());
-      if(!bytes.length||bytes.length>MAX_ARTIFACT)return json({error:"invalid_artifact_size"},413);
+      const reader=request.body?.getReader();if(!reader)return json({error:"empty_artifact"},400);
+      const chunks=[];let total=0;while(true){const part=await reader.read();if(part.done)break;total+=part.value.length;if(total>MAX_ARTIFACT){await reader.cancel();return json({error:"invalid_artifact_size"},413);}chunks.push(part.value);}
+      const bytes=new Uint8Array(total);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+      if(!bytes.length)return json({error:"invalid_artifact_size"},413);
       const now=Date.now(),items=await this.ctx.storage.list({prefix:"artifact:"});
       const old=[];
       for(const [key,value] of items){if(value.expires_at<=now)await this.ctx.storage.delete(key);else old.push([key,value]);}
@@ -222,7 +226,7 @@ export default {
     if(body.method!=="tools/call")return mcpError(id,-32601,"Method not found.");
     const name=body.params?.name,args=body.params?.arguments||{};
     if(name==="create_pairing_code"){
-      const response=await this.fetch(new Request(new URL("/v1/pairings",url),{method:"POST",headers:{"authorization":"Bearer "+env.RELAY_CONTROL_TOKEN,"content-type":"application/json"},body:"{}"}));
+      const response=await this.fetch(new Request(new URL("/v1/pairings",url),{method:"POST",headers:{"authorization":"Bearer "+env.RELAY_CONTROL_TOKEN,"content-type":"application/json"},body:"{}"}),env);
       const result=await response.json();
       return mcpResult(id,{content:[{type:"text",text:JSON.stringify(result)}],isError:!response.ok});
     }
