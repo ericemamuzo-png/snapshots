@@ -890,29 +890,76 @@ class MainActivity : Activity() {
     }
     private fun showHome() {
         currentPage = "home"
-        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 22, 24, 24); setBackgroundColor(pageBackground()) }
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(appButton("☰") { showNavigation() }, LinearLayout.LayoutParams(46, 44))
-        val logo = ImageView(this)
-        try { assets.open("snapshots-icon.webp").use { logo.setImageBitmap(BitmapFactory.decodeStream(it)) } } catch (_: Exception) {}
-        header.addView(logo, LinearLayout.LayoutParams(40, 40))
-        header.addView(textLine("SNAPSHOTS", 17f, true), LinearLayout.LayoutParams(0, -2, 1f))
-        val christoLogo = ImageView(this)
-        try { assets.open("christoway-logo.webp").use { christoLogo.setImageBitmap(BitmapFactory.decodeStream(it)) } } catch (_: Exception) {}
-        header.addView(christoLogo, LinearLayout.LayoutParams(88, 32))
-        header.addView(appButton(if (darkTheme) "Light" else "Dark") { toggleTheme() })
+        val metrics = resources.displayMetrics
+        val widthDp = (metrics.widthPixels / metrics.density).toInt()
+        val compact = widthDp < 380
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(12))
+            setBackgroundColor(pageBackground())
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(appButton("☰") { showNavigation() }, LinearLayout.LayoutParams(dp(42), dp(44)))
+        val logo = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            try { assets.open("snapshots-icon.webp").use { setImageBitmap(BitmapFactory.decodeStream(it)) } } catch (_: Exception) {}
+        }
+        header.addView(logo, LinearLayout.LayoutParams(dp(34), dp(34)))
+        header.addView(textLine("SNAPSHOTS", if (compact) 15f else 17f, true), LinearLayout.LayoutParams(0, -2, 1f))
+        val christoLogo = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            try { assets.open("christoway-logo.webp").use { setImageBitmap(BitmapFactory.decodeStream(it)) } } catch (_: Exception) {}
+        }
+        header.addView(christoLogo, LinearLayout.LayoutParams(dp(48), dp(30)))
+        header.addView(appButton(if (darkTheme) "Light" else "Dark") { toggleTheme() },
+            LinearLayout.LayoutParams(dp(76), dp(44)).apply { leftMargin = dp(6) })
         page.addView(header)
-        page.addView(View(this), LinearLayout.LayoutParams(1, 52))
-        page.addView(textLine("Capture the web.", 32f, true))
-        page.addView(textLine("Your way.", 32f, true).apply { setTextColor(goldColor()) })
-        page.addView(textLine("Browse websites, take high-quality snapshots and record website walkthroughs in one place.", 16f).apply { setTextColor(secondaryText()); setPadding(0, 14, 0, 22) })
-        page.addView(appButton("Open Browser  →", true) { openBrowser() }, LinearLayout.LayoutParams(-1, 54))
-        page.addView(View(this), LinearLayout.LayoutParams(1, 30))
-        page.addView(textLine("A SIMPLE WORKSPACE FOR WEBSITE CAPTURE", 11f, true).apply { setTextColor(goldColor()) })
-        page.addView(textLine("Browse. Capture. Keep.", 20f, true))
-        page.addView(textLine("Choose a display mode, capture a webpage or record your browsing session. Your saved captures stay together in one library.", 14f).apply { setTextColor(secondaryText()) })
-        page.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        page.addView(textLine("A Christo Way product", 12f).apply { gravity = Gravity.CENTER; setTextColor(secondaryText()) })
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(if (compact) 28 else 38), 0, dp(24))
+        }
+        content.addView(textLine("Capture the web.", if (compact) 29f else 33f, true))
+        content.addView(textLine("Your way.", if (compact) 29f else 33f, true).apply {
+            setTextColor(goldColor())
+        })
+        content.addView(textLine(
+            "Browse websites, take high-quality snapshots and record website walkthroughs in one place.",
+            if (compact) 16f else 17f
+        ).apply {
+            setTextColor(secondaryText())
+            setPadding(0, dp(12), 0, dp(20))
+        })
+        content.addView(appButton("Open Browser  →", true) { openBrowser() },
+            LinearLayout.LayoutParams(-1, dp(52)))
+        content.addView(View(this), LinearLayout.LayoutParams(1, dp(28)))
+        content.addView(textLine("A SIMPLE WORKSPACE FOR WEBSITE CAPTURE", 11f, true).apply {
+            setTextColor(goldColor())
+        })
+        content.addView(textLine("Browse. Capture. Keep.", 21f, true))
+        content.addView(textLine(
+            "Choose a display mode, capture a webpage or record your browsing session. Your saved captures stay together in one library.",
+            15f
+        ).apply {
+            setTextColor(secondaryText())
+            setPadding(0, dp(2), 0, dp(8))
+        })
+
+        val scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            addView(content, android.widget.ScrollView.LayoutParams(-1, -2))
+        }
+        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        page.addView(textLine("A Christo Way product", 13f).apply {
+            gravity = Gravity.CENTER
+            setTextColor(secondaryText())
+            setPadding(0, dp(8), 0, dp(4))
+        })
         setContentView(page)
     }
     private fun openBrowser() {
