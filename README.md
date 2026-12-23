@@ -11,19 +11,20 @@ The native Android proof of concept is in `android-poc/`.
 - Android minimum SDK: 28 (Android 9)
 - Native WebView browser
 - Mobile, Tablet and Desktop display-mode controls
-- Snapshot capture and MP4 recording proof of concept
+- Visible-area and segmented full-page webpage snapshots
+- Webpage-only MP4 recording through a private app-owned virtual display
 - In-app capture library
 - Welcome page and app navigation
 - Light and dark appearance options
 - FAQ, About, Settings and Support sections
 
-Some capabilities remain experimental. In particular, independent virtual-display rendering, touch forwarding, accurate tablet/desktop viewport rendering and continuous high-resolution recording must still be validated on target devices. Do not treat the current APK as the finished release.
+The private recording display and touch forwarding are implemented but still require physical-device validation. Tablet/desktop viewport accuracy and long-page capture behavior also need target-device checks before the APK is considered production-ready.
 
 ## Build
 
-A GitHub Actions workflow builds the debug APK when Android project files change on `main` or when manually started.
+GitHub Actions runs unit tests, builds debug and release APKs, and runs Android instrumentation checks on API 28 and API 35 when Android project files change on `main` or when manually started.
 
-Open **Actions → Android POC build** and download the `android-poc-debug-apk` artifact from a successful run.
+Open **Actions → Android POC build and emulator tests** and download the `snapshots-android-poc-debug` artifact from a successful run.
 
 ## Brand assets
 
