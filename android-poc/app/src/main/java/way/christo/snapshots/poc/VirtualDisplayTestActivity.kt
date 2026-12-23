@@ -31,6 +31,7 @@ class VirtualDisplayTestActivity : Activity(), TextureView.SurfaceTextureListene
     private var presentation: WebViewPresentation? = null
     private var outputSurface: Surface? = null
     private var started = false
+    private var previewFrameSeen = false
 
     private val outputWidth = 1280
     private val outputHeight = 720
@@ -107,7 +108,12 @@ class VirtualDisplayTestActivity : Activity(), TextureView.SurfaceTextureListene
         return true
     }
 
-    override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
+    override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {
+        if (!previewFrameSeen) {
+            previewFrameSeen = true
+            status.text = "Preview is receiving frames from the 1280 × 720 virtual display."
+        }
+    }
 
     private fun releaseDisplay() {
         try { presentation?.dismiss() } catch (_: Exception) {}
