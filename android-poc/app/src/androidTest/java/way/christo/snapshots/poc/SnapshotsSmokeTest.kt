@@ -28,5 +28,20 @@ class SnapshotsSmokeTest {
             "Snapshots should open and show its application window",
             device.wait(Until.hasObject(appWindow), 10_000)
         )
+
+        val openBrowser = device.wait(Until.findObject(By.textContains("Open Browser")), 5_000)
+        assertNotNull("Home should provide an Open Browser action", openBrowser)
+        openBrowser!!.click()
+
+        assertTrue("Browser should show Snap", device.wait(Until.hasObject(By.text("Snap")), 5_000))
+        assertTrue("Browser should show Record", device.hasObject(By.text("Record")))
+        assertTrue("Browser should show Captures", device.hasObject(By.text("Captures")))
+        assertTrue("Browser should provide reload navigation", device.hasObject(By.text("Reload")))
+
+        device.findObject(By.text("Captures")).click()
+        assertTrue(
+            "Captures should open its gallery screen",
+            device.wait(Until.hasObject(By.text("Your captures")), 5_000)
+        )
     }
 }
