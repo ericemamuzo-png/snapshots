@@ -78,6 +78,8 @@ class MainActivity : Activity() {
         val savedTheme = getSharedPreferences("snapshots", MODE_PRIVATE).getString("theme", "system") ?: "system"
         val systemIsDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
         darkTheme = when (savedTheme) { "dark" -> true; "light" -> false; else -> systemIsDark }
+        // Required before creating WebViews so Android can draw content beyond the visible viewport.
+        WebView.enableSlowWholeDocumentDraw()
         buildInterface()
         showHome()
     }
@@ -246,8 +248,12 @@ class MainActivity : Activity() {
                 }
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (!url.isNullOrBlank()) address.setText(url)
-                    status.text = "$displayMode view  ·  Ready"
                     applyViewportLayout()
+                    evaluateJavascript("window.innerWidth") { rawWidth ->
+                        val cssWidth = rawWidth?.trim('"')?.toIntOrNull() ?: 0
+                        status.text = if (cssWidth > 0) "$displayMode view · ${cssWidth}px viewport · Ready"
+                            else "$displayMode view · Ready"
+                    }
                 }
                 override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
                     if (request?.isForMainFrame == true) status.text = "Page could not be loaded"
@@ -327,8 +333,9 @@ class MainActivity : Activity() {
         val params = webView.layoutParams as? FrameLayout.LayoutParams
         when (displayMode) {
             "Desktop" -> {
-                targetViewportWidth = 1920
-                targetViewportHeight = 1080
+                // A conventional laptop viewport reliably crosses desktop responsive breakpoints.
+                targetViewportWidth = 1366
+                targetViewportHeight = 768
                 webView.settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
                 webView.settings.useWideViewPort = true
                 webView.settings.loadWithOverviewMode = false
@@ -705,60 +712,122 @@ class MainActivity : Activity() {
     }
 
     private fun saveFullPageSnapshot() {
-        if (webView.width <= 0 || webView.height <= 0) {
+        if (webView.width <= 0 || webView.height <= 0 || webView.url.isNullOrBlank()) {
             toast("Open a webpage before taking a snapshot.")
             return
         }
-        status.text = "Preparing full-page screenshot set…"
-        webView.evaluateJavascript(
-            "JSON.stringify({height:Math.max(document.documentElement.scrollHeight,document.body?document.body.scrollHeight:0),width:Math.max(document.documentElement.scrollWidth,document.body?document.body.scrollWidth:0)})"
-        ) { raw ->
+
+        status.text = "Measuring webpage…"
+        val measureScript = """
+            (function() {
+                var root = document.scrollingElement || document.documentElement;
+                var body = document.body;
+                return {
+                    height: Math.max(root ? root.scrollHeight : 0, body ? body.scrollHeight : 0,
+                        document.documentElement ? document.documentElement.offsetHeight : 0),
+                    viewportHeight: window.innerHeight || (root ? root.clientHeight : 0),
+                    scrollY: window.scrollY || (root ? root.scrollTop : 0)
+                };
+            })();
+        """.trimIndent()
+
+        webView.evaluateJavascript(measureScript) { raw ->
+            var oldScrollY = 0
             try {
-                val json = org.json.JSONObject(raw.trim('"').replace("\\", ""))
-                val cssHeight = json.optInt("height", 0)
-                if (cssHeight <= 0) throw IllegalStateException("Page dimensions unavailable")
-                val totalHeightPx = (cssHeight * resources.displayMetrics.density).toInt().coerceAtLeast(webView.height)
-                val viewportHeightPx = webView.height.coerceAtLeast(1)
-                val count = kotlin.math.ceil(totalHeightPx.toDouble() / viewportHeightPx).toInt().coerceAtLeast(1)
+                val info = org.json.JSONObject(raw ?: "{}")
+                val cssHeight = info.optInt("height", 0)
+                val cssViewportHeight = info.optInt("viewportHeight", 0)
+                oldScrollY = info.optInt("scrollY", 0)
+                if (cssHeight <= 0 || cssViewportHeight <= 0) {
+                    throw IllegalStateException("The webpage dimensions are unavailable.")
+                }
+
+                val maxScrollY = (cssHeight - cssViewportHeight).coerceAtLeast(0)
+                val count = kotlin.math.ceil(cssHeight.toDouble() / cssViewportHeight)
+                    .toInt().coerceAtLeast(1)
                 val base = "snapshots-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-                val oldScroll = webView.scrollY
                 var index = 0
+                var saved = 0
+                var finished = false
+
+                fun finish(message: String, success: Boolean) {
+                    if (finished) return
+                    finished = true
+                    webView.evaluateJavascript("window.scrollTo(0, $oldScrollY)", null)
+                    status.text = message
+                    if (success) toast("Full-page capture saved as $saved images")
+                    else toast(message)
+                }
 
                 fun captureNext() {
                     if (index >= count) {
-                        webView.scrollTo(0, oldScroll)
-                        status.text = "Saved $count full-page screenshots"
-                        toast("Full-page capture saved as $count images")
+                        finish("Saved $saved full-page screenshots", true)
                         return
                     }
-                    val y = index * viewportHeightPx
-                    webView.scrollTo(0, y)
-                    webView.postDelayed({
-                        try {
-                            val bitmap = Bitmap.createBitmap(chosenWidth, chosenHeight, Bitmap.Config.ARGB_8888)
-                            val canvas = Canvas(bitmap)
-                            canvas.drawColor(Color.WHITE)
-                            val scale = minOf(chosenWidth.toFloat() / webView.width, chosenHeight.toFloat() / webView.height)
-                            canvas.save()
-                            canvas.translate((chosenWidth - webView.width * scale) / 2f, (chosenHeight - webView.height * scale) / 2f)
-                            canvas.scale(scale, scale)
-                            webView.draw(canvas)
-                            canvas.restore()
-                            val file = File(outputDirectory("image"), "$base-part-${(index + 1).toString().padStart(3, '0')}.png")
-                            FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                            bitmap.recycle()
-                            index++
-                            captureNext()
-                        } catch (error: Exception) {
-                            webView.scrollTo(0, oldScroll)
-                            toast("Screenshot sequence stopped: ${error.message}")
-                        }
-                    }, 120)
+
+                    // Scroll in CSS pixels, then wait for the browser compositor to paint the new viewport.
+                    val targetY = (index * cssViewportHeight).coerceAtMost(maxScrollY)
+                    val scrollScript = """
+                        (function() {
+                            window.scrollTo(0, $targetY);
+                            if (document.scrollingElement) document.scrollingElement.scrollTop = $targetY;
+                            true;
+                        })();
+                    """.trimIndent()
+
+                    webView.evaluateJavascript(scrollScript) {
+                        webView.postDelayed({
+                            webView.evaluateJavascript(
+                                "(function(){return window.scrollY || (document.scrollingElement ? document.scrollingElement.scrollTop : 0);})()"
+                            ) {
+                                try {
+                                    webView.postInvalidateOnAnimation()
+                                    val bitmap = Bitmap.createBitmap(chosenWidth, chosenHeight, Bitmap.Config.ARGB_8888)
+                                    try {
+                                        val canvas = Canvas(bitmap)
+                                        canvas.drawColor(Color.WHITE)
+                                        val scale = minOf(
+                                            chosenWidth.toFloat() / webView.width,
+                                            chosenHeight.toFloat() / webView.height
+                                        )
+                                        canvas.save()
+                                        canvas.translate(
+                                            (chosenWidth - webView.width * scale) / 2f,
+                                            (chosenHeight - webView.height * scale) / 2f
+                                        )
+                                        canvas.scale(scale, scale)
+                                        webView.draw(canvas)
+                                        canvas.restore()
+
+                                        val file = File(
+                                            outputDirectory("image"),
+                                            "$base-part-${(index + 1).toString().padStart(3, '0')}.png"
+                                        )
+                                        FileOutputStream(file).use {
+                                            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) {
+                                                throw IllegalStateException("Could not encode screenshot segment.")
+                                            }
+                                        }
+                                        saved++
+                                    } finally {
+                                        bitmap.recycle()
+                                    }
+                                    index++
+                                    captureNext()
+                                } catch (error: Exception) {
+                                    finish("Full-page capture stopped: ${error.message}", false)
+                                }
+                            }
+                        }, 550)
+                    }
                 }
+
+                status.text = "Capturing webpage · 0/$count"
                 captureNext()
             } catch (error: Exception) {
+                webView.evaluateJavascript("window.scrollTo(0, $oldScrollY)", null)
                 status.text = "Full-page capture failed"
-                toast("Could not read the webpage dimensions. Try a visible-area snapshot.")
+                toast("Could not measure the webpage. Try a visible-area snapshot.")
             }
         }
     }
@@ -815,7 +884,7 @@ class MainActivity : Activity() {
             mediaRecorder.prepare()
 
             val displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-            val cssViewportWidth = if (displayMode == "Desktop") 1920 else
+            val cssViewportWidth = if (displayMode == "Desktop") 1366 else
                 (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt().coerceAtLeast(320)
             val recordingDensityDpi = (chosenWidth * 160f / cssViewportWidth + 0.5f).toInt().coerceIn(72, 640)
             virtualDisplay = displayManager.createVirtualDisplay(
