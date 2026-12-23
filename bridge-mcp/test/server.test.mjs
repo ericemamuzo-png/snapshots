@@ -104,6 +104,50 @@ test("MCP pairing tool calls the relay and returns its one-time code", async (t)
   assert.match(result.result.content[0].text, /12345678/);
 });
 
+test("capture tool result includes the retrieved screenshot as image content", async (t) => {
+  const deviceId = "12345678-1234-1234-1234-123456789012";
+  const artifactId = "87654321-4321-4321-4321-210987654321";
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+  const f = await fixture({
+    fetchImpl: async (url) => {
+      if (url === "https://relay.example/v1/commands") {
+        return new Response(JSON.stringify({
+          id: "test-id",
+          ok: true,
+          result: { saved: true, artifact: { artifact_id: artifactId } }
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url === "https://relay.example/v1/devices/" + deviceId + "/artifacts/" + artifactId) {
+        return new Response(jpeg, { status: 200, headers: { "content-type": "image/jpeg" } });
+      }
+      throw new Error("Unexpected relay URL");
+    }
+  });
+  t.after(f.close);
+  const response = await fetch(f.base + "/mcp", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + ENV.accessToken,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream"
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 6,
+      method: "tools/call",
+      params: {
+        name: "run_snapshots_command",
+        arguments: { device_id: deviceId, command: "capture.viewport", args: {} }
+      }
+    })
+  });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.result.content[1].type, "image");
+  assert.equal(payload.result.content[1].mimeType, "image/jpeg");
+  assert.equal(Buffer.from(payload.result.content[1].data, "base64").toString("hex"), jpeg.toString("hex"));
+});
+
 test("MCP rejects a non-HTTPS relay URL at startup", () => {
   assert.throws(() => createBridgeMcpServer({
     ...ENV,
