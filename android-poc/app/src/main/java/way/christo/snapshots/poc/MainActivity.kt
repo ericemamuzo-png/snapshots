@@ -252,10 +252,33 @@ class MainActivity : Activity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (!url.isNullOrBlank()) address.setText(url)
                     applyViewportLayout()
-                    evaluateJavascript("window.innerWidth") { rawWidth ->
-                        val cssWidth = rawWidth?.trim('"')?.toIntOrNull() ?: 0
-                        status.text = if (cssWidth > 0) "$displayMode view · ${cssWidth}px viewport · Ready"
-                            else "$displayMode view · Ready"
+                    val desktopViewportScript = if (displayMode == "Desktop") {
+                        """
+                            (function() {
+                                var head = document.head || document.getElementsByTagName('head')[0];
+                                if (head) {
+                                    var meta = document.querySelector('meta[name="viewport"]');
+                                    if (!meta) {
+                                        meta = document.createElement('meta');
+                                        meta.name = 'viewport';
+                                        head.appendChild(meta);
+                                    }
+                                    meta.setAttribute('content',
+                                        'width=1366, initial-scale=1.0, minimum-scale=0.25, maximum-scale=5.0, user-scalable=yes');
+                                }
+                                return true;
+                            })();
+                        """.trimIndent()
+                    } else "true"
+                    evaluateJavascript(desktopViewportScript) {
+                        // Give the viewport meta change time to trigger a responsive relayout.
+                        postDelayed({
+                            evaluateJavascript("window.innerWidth") { rawWidth ->
+                                val cssWidth = rawWidth?.trim('"')?.toIntOrNull() ?: 0
+                                status.text = if (cssWidth > 0) "$displayMode view · ${cssWidth}px viewport · Ready"
+                                    else "$displayMode view · Ready"
+                            }
+                        }, 120)
                     }
                 }
                 override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
