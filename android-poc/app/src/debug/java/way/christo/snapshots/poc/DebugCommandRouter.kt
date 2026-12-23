@@ -32,7 +32,7 @@ internal class DebugCommandRouter(
 
         val expiresAt = request.optLong("expires_at", 0L)
         val now = nowMillis()
-        if (expiresAt <= now || expiresAt - now > MAX_COMMAND_LIFETIME_MS) {
+        if (expiresAt <= now || expiresAt > now + MAX_COMMAND_LIFETIME_MS) {
             return failure(id, "expired", "Command is expired or has an invalid lifetime.")
         }
 
