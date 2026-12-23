@@ -1,0 +1,27 @@
+name: Cloudflare bridge validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "bridge-cloudflare/**"
+      - ".github/workflows/bridge-cloudflare-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check JavaScript syntax
+        working-directory: bridge-cloudflare
+        run: node --check src/worker.js
+      - name: Validate Wrangler configuration and Worker bundle
+        working-directory: bridge-cloudflare
+        run: npx --yes wrangler@latest deploy --dry-run --outdir=/tmp/snapshots-bridge-dry-run
