@@ -301,7 +301,7 @@ class MainActivity : Activity() {
                 webView.settings.loadWithOverviewMode = false
                 params?.width = (targetViewportWidth * density).toInt()
                 params?.height = (targetViewportHeight * density).toInt()
-                params?.gravity = Gravity.TOP or Gravity.LEFT
+                params?.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             }
             "Desktop" -> {
                 targetViewportWidth = 1920
@@ -604,15 +604,15 @@ class MainActivity : Activity() {
         currentPage = "home"
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 22, 24, 24); setBackgroundColor(pageBackground()) }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(appButton("☰") { showNavigation() }, LinearLayout.LayoutParams(46, 44))
         val logo = ImageView(this)
         try { assets.open("snapshots-icon.webp").use { logo.setImageBitmap(BitmapFactory.decodeStream(it)) } } catch (_: Exception) {}
-        header.addView(logo, LinearLayout.LayoutParams(44, 44))
-        header.addView(textLine("SNAPSHOTS", 19f, true), LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(logo, LinearLayout.LayoutParams(40, 40))
+        header.addView(textLine("SNAPSHOTS", 17f, true), LinearLayout.LayoutParams(0, -2, 1f))
         val christoLogo = ImageView(this)
         try { assets.open("christoway-logo.webp").use { christoLogo.setImageBitmap(BitmapFactory.decodeStream(it)) } } catch (_: Exception) {}
-        header.addView(christoLogo, LinearLayout.LayoutParams(94, 34))
+        header.addView(christoLogo, LinearLayout.LayoutParams(88, 32))
         header.addView(appButton(if (darkTheme) "Light" else "Dark") { toggleTheme() })
-        header.addView(appButton("☰") { showNavigation() })
         page.addView(header)
         page.addView(View(this), LinearLayout.LayoutParams(1, 52))
         page.addView(textLine("Capture the web.", 32f, true))
@@ -632,18 +632,79 @@ class MainActivity : Activity() {
         if (webView.url.isNullOrBlank()) { address.setText(""); status.text = "Enter a website address to begin" }
     }
     private fun showNavigation() {
-        val items = arrayOf("Home", "Browser", "Captures", "Settings", "FAQ", "About", "Support")
-        AlertDialog.Builder(this).setTitle("Snapshots").setItems(items) { _, i ->
-            when (i) {
-                0 -> showHome()
-                1 -> openBrowser()
-                2 -> { openBrowser(); showCaptureLibrary() }
-                3 -> showSettings()
-                4 -> showInfo("FAQ")
-                5 -> showInfo("About")
-                6 -> showInfo("Support")
+        val drawer = android.app.Dialog(this)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(22, 28, 18, 20)
+            setBackgroundColor(pageBackground())
+        }
+        val heading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val mark = ImageView(this)
+        try { assets.open("snapshots-icon.webp").use { mark.setImageBitmap(BitmapFactory.decodeStream(it)) } } catch (_: Exception) {}
+        heading.addView(mark, LinearLayout.LayoutParams(46, 46))
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(12, 0, 0, 0) }
+        brand.addView(textLine("SNAPSHOTS", 17f, true))
+        brand.addView(textLine("CHRISTO WAY", 10f).apply { setTextColor(goldColor()) })
+        heading.addView(brand)
+        panel.addView(heading)
+        panel.addView(View(this), LinearLayout.LayoutParams(1, 24))
+        panel.addView(View(this).apply { setBackgroundColor(if (darkTheme) 0xFF393939.toInt() else 0xFFE8E4DA.toInt()) },
+            LinearLayout.LayoutParams(-1, 1))
+        panel.addView(View(this), LinearLayout.LayoutParams(1, 14))
+
+        val destinations = listOf(
+            Triple("Home", "Your Snapshots starting point", "home"),
+            Triple("Browser", "Browse and capture websites", "browser"),
+            Triple("Captures", "Your saved images and videos", "captures"),
+            Triple("Settings", "Appearance and app preferences", "settings"),
+            Triple("FAQ", "Answers about using Snapshots", "faq"),
+            Triple("About", "About this product", "about"),
+            Triple("Support", "Help and support information", "support")
+        )
+        destinations.forEachIndexed { index, item ->
+            val entry = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(14, 10, 10, 10)
+                setBackgroundColor(if (currentPage == item.third) surfaceColor() else Color.TRANSPARENT)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    drawer.dismiss()
+                    when (item.third) {
+                        "home" -> showHome()
+                        "browser" -> openBrowser()
+                        "captures" -> { openBrowser(); showCaptureLibrary() }
+                        "settings" -> showSettings()
+                        "faq" -> showInfo("FAQ")
+                        "about" -> showInfo("About")
+                        else -> showInfo("Support")
+                    }
+                }
             }
-        }.show()
+            entry.addView(textLine(item.first, 16f, true))
+            entry.addView(textLine(item.second, 11f).apply { setTextColor(secondaryText()) })
+            panel.addView(entry, LinearLayout.LayoutParams(-1, 66))
+        }
+        panel.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        panel.addView(textLine("A Christo Way product", 11f).apply { setTextColor(secondaryText()) })
+        drawer.setContentView(panel)
+        drawer.setCancelable(true)
+        drawer.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            attributes = attributes.apply {
+                width = (resources.displayMetrics.widthPixels * 0.82f).toInt()
+                height = WindowManager.LayoutParams.MATCH_PARENT
+                gravity = Gravity.LEFT or Gravity.TOP
+                dimAmount = 0.48f
+            }
+        }
+        drawer.show()
+        drawer.window?.setLayout((resources.displayMetrics.widthPixels * 0.82f).toInt(), WindowManager.LayoutParams.MATCH_PARENT)
     }
     private fun infoPage(title: String): LinearLayout {
         val p = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(22, 20, 22, 24); setBackgroundColor(pageBackground()) }
