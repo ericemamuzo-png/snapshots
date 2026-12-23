@@ -5,6 +5,8 @@ import { WebSocketServer, WebSocket } from "ws";
 const MAX_BODY = 16 * 1024;
 const MAX_ARTIFACT_BYTES = 4 * 1024 * 1024;
 const ARTIFACT_TTL_MS = 5 * 60 * 1000;
+const MAX_ARTIFACTS_PER_DEVICE = 5;
+const MAX_ARTIFACTS_TOTAL = 100;
 const MAX_PENDING = 8;
 const PAIR_TTL_MS = 5 * 60 * 1000;
 const DEVICE_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
@@ -173,8 +175,22 @@ export function createRelayServer({
         if (request.headers["content-type"] !== "image/jpeg") {
           return sendJson(response, 415, { error: "jpeg_required" });
         }
+        if (!rateLimit("artifact-upload:" + deviceId, 10, 60_000)) {
+          return sendJson(response, 429, { error: "artifact_rate_limited" });
+        }
         const bytes = await readBytes(request, MAX_ARTIFACT_BYTES);
         if (!bytes.length) return sendJson(response, 400, { error: "empty_artifact" });
+        const ownedArtifacts = [...artifacts.entries()]
+          .filter(([, artifact]) => artifact.deviceId === deviceId)
+          .sort((a, b) => a[1].createdAt - b[1].createdAt);
+        while (ownedArtifacts.length >= MAX_ARTIFACTS_PER_DEVICE) {
+          const [oldestId] = ownedArtifacts.shift();
+          artifacts.delete(oldestId);
+        }
+        if (artifacts.size >= MAX_ARTIFACTS_TOTAL) {
+          const oldestGlobal = [...artifacts.entries()].sort((a, b) => a[1].createdAt - b[1].createdAt)[0];
+          if (oldestGlobal) artifacts.delete(oldestGlobal[0]);
+        }
         const artifactId = randomUUID();
         const expiresAt = now() + ARTIFACT_TTL_MS;
         artifacts.set(artifactId, { deviceId, bytes, contentType: "image/jpeg", createdAt: now(), expiresAt });
