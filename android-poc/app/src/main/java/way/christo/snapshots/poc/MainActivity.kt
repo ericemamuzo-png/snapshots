@@ -40,6 +40,7 @@ import java.util.Locale
 class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var browserRoot: LinearLayout
+    private lateinit var bottomRecordButton: Button
     private var darkTheme = false
     private var currentPage = "home"
     private lateinit var address: EditText
@@ -167,7 +168,8 @@ class MainActivity : Activity() {
         pageFrame?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyViewportLayout() }
         val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setBackgroundColor(pageBackground()) }
         bottom.addView(Button(this).apply { text = "Snap"; setOnClickListener { showSnapOptions() } }, LinearLayout.LayoutParams(0, 58, 1f))
-        bottom.addView(Button(this).apply { text = "Record"; setOnClickListener { if (recording) stopRecording() else chooseResolutionAndStart() } }, LinearLayout.LayoutParams(0, 58, 1f))
+        bottomRecordButton = Button(this).apply { text = "Record"; setOnClickListener { if (recording) stopRecording() else chooseResolutionAndStart() } }
+        bottom.addView(bottomRecordButton, LinearLayout.LayoutParams(0, 58, 1f))
         bottom.addView(Button(this).apply { text = "Captures"; setOnClickListener { showCaptureLibrary() } }, LinearLayout.LayoutParams(0, 58, 1f))
         root.addView(bottom)
         applyThemeToBrowser()
@@ -440,6 +442,7 @@ class MainActivity : Activity() {
         mediaRecorder.start()
         recording = true
         recordButton.text = "STOP"
+        bottomRecordButton.text = "Stop"
         status.text = "Recording webpage at ${chosenWidth} × ${chosenHeight}"
         toast("Recording started. Scroll the page normally.")
     }
@@ -458,6 +461,8 @@ class MainActivity : Activity() {
             toolbar.visibility = View.VISIBLE
             window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
             recordButton.text = "RECORD"
+        bottomRecordButton.text = "Record"
+            bottomRecordButton.text = "Record"
             val path = recordingFile?.absolutePath ?: "unknown"
             status.text = "Saved video: ${recordingFile?.name}"
             toast("Recording saved: $path")
@@ -502,6 +507,9 @@ class MainActivity : Activity() {
         try { assets.open("snapshots-icon.webp").use { logo.setImageBitmap(BitmapFactory.decodeStream(it)) } } catch (_: Exception) {}
         header.addView(logo, LinearLayout.LayoutParams(44, 44))
         header.addView(textLine("SNAPSHOTS", 19f, true), LinearLayout.LayoutParams(0, -2, 1f))
+        val christoLogo = ImageView(this)
+        try { assets.open("christoway-logo.webp").use { christoLogo.setImageBitmap(BitmapFactory.decodeStream(it)) } } catch (_: Exception) {}
+        header.addView(christoLogo, LinearLayout.LayoutParams(94, 34))
         header.addView(appButton(if (darkTheme) "Light" else "Dark") { toggleTheme() })
         header.addView(appButton("☰") { showNavigation() })
         page.addView(header)
