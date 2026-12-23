@@ -5,20 +5,13 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 
 const COMMANDS = [
-  "device.status", "device.disconnect",
-  "diagnostics.logs", "diagnostics.screenshot",
+  "device.status",
   "app.navigate",
   "browser.open", "browser.navigate", "browser.reload",
   "browser.back", "browser.forward", "browser.set_viewport",
   "browser.get_state", "browser.tap", "browser.scroll",
-  "browser.type_text",
-  "capture.viewport", "capture.full_page", "capture.list",
-  "capture.inspect", "capture.delete_test_item",
-  "recording.start", "recording.stop", "recording.status",
-  "video.play", "video.pause", "video.seek",
-  "video.set_speed", "video.get_state",
-  "gallery.open", "gallery.open_item",
-  "image.zoom", "image.pan", "image.reset"
+  "capture.viewport", "capture.list",
+  "gallery.open"
 ];
 
 const safeEqual = (a, b) => {
