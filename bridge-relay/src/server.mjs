@@ -5,6 +5,7 @@ import { WebSocketServer, WebSocket } from "ws";
 const MAX_BODY = 16 * 1024;
 const MAX_PENDING = 8;
 const PAIR_TTL_MS = 5 * 60 * 1000;
+const DEVICE_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
 const COMMAND_TTL_MAX_MS = 30 * 1000;
 const RESPONSE_TIMEOUT_MS = 35 * 1000;
 const ALLOWED_COMMANDS = new Set([
@@ -135,10 +136,13 @@ export function createRelayServer({
         pairings.delete(codeHash);
         const deviceId = randomUUID();
         const deviceToken = randomBytes(32).toString("base64url");
-        devices.set(deviceId, { tokenHash: digest(deviceToken), createdAt: now(), revoked: false });
+        const deviceExpiresAt = now() + DEVICE_TOKEN_TTL_MS;
+        devices.set(deviceId, { tokenHash: digest(deviceToken), createdAt: now(), expiresAt: deviceExpiresAt, revoked: false });
         return sendJson(response, 201, {
           device_id: deviceId,
           device_token: deviceToken,
+          expires_at: deviceExpiresAt,
+          expires_in_seconds: DEVICE_TOKEN_TTL_MS / 1000,
           websocket_path: "/v1/device/socket/" + deviceId,
           websocket_url: publicWssUrl ? publicWssUrl.replace(/\/$/, "") + "/v1/device/socket/" + deviceId : null
         });
@@ -220,7 +224,9 @@ export function createRelayServer({
     const deviceId = match?.[1];
     const record = deviceId ? devices.get(deviceId) : null;
     const token = bearer(request);
-    if (!record || record.revoked || !safeEqual(digest(token), record.tokenHash)) {
+    if (!record || record.revoked || record.expiresAt <= now() ||
+        !safeEqual(digest(token), record.tokenHash)) {
+      if (record && record.expiresAt <= now()) devices.delete(deviceId);
       socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return;
