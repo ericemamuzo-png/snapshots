@@ -25,7 +25,6 @@ import android.hardware.display.VirtualDisplay
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Rect
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -259,6 +258,11 @@ class MainActivity : Activity() {
         mediaRecorder.setVideoFrameRate(30)
         mediaRecorder.setVideoEncodingBitRate(6_000_000)
         mediaRecorder.prepare()
+        // Hide Snapshots chrome before projection starts so the MP4 contains only the webpage.
+        toolbar.visibility = View.GONE
+        window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         val surface = mediaRecorder.surface
         virtualDisplay = projection?.createVirtualDisplay(
             "SnapshotsCapture", chosenWidth, chosenHeight, density,
@@ -266,10 +270,6 @@ class MainActivity : Activity() {
             surface, null, null
         )
         mediaRecorder.start()
-        toolbar.visibility = View.GONE
-        window.decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         recording = true
         recordButton.text = "STOP"
         status.text = "Recording webpage at ${chosenWidth} × ${chosenHeight}"
@@ -317,6 +317,10 @@ class MainActivity : Activity() {
     }
 
     override fun onBackPressed() {
+        if (recording) {
+            stopRecording()
+            return
+        }
         if (::webView.isInitialized && webView.canGoBack()) webView.goBack()
         else super.onBackPressed()
     }
