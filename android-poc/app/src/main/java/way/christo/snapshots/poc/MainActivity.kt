@@ -859,9 +859,11 @@ class MainActivity : Activity() {
     private fun primaryText() = if (darkTheme) Color.WHITE else 0xFF171717.toInt()
     private fun secondaryText() = if (darkTheme) 0xFFBBBBBB.toInt() else 0xFF666666.toInt()
     private fun goldColor() = 0xFFC5A04A.toInt()
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
     private fun textLine(value: String, size: Float = 15f, bold: Boolean = false) = TextView(this).apply {
         text = value; textSize = size; setTextColor(primaryText()); if (bold) typeface = android.graphics.Typeface.DEFAULT_BOLD
-        setPadding(0, 6, 0, 6)
+        setPadding(0, dp(6), 0, dp(6))
     }
     private fun roundedSurface(fill: Int, radiusDp: Int, stroke: Int = fill): GradientDrawable =
         GradientDrawable().apply {
@@ -884,8 +886,8 @@ class MainActivity : Activity() {
             if (primary) goldColor() else if (darkTheme) 0xFF414141.toInt() else 0xFFE4DCCB.toInt()
         )
         elevation = 2f * resources.displayMetrics.density
-        minHeight = 48
-        setPadding(16, 8, 16, 8)
+        minHeight = dp(48)
+        setPadding(dp(16), dp(8), dp(16), dp(8))
         setOnClickListener { action() }
     }
     private fun showHome() {
