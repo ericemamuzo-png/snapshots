@@ -8,20 +8,13 @@ const PAIR_TTL_MS = 5 * 60 * 1000;
 const COMMAND_TTL_MAX_MS = 30 * 1000;
 const RESPONSE_TIMEOUT_MS = 35 * 1000;
 const ALLOWED_COMMANDS = new Set([
-  "device.status", "device.disconnect",
-  "diagnostics.logs", "diagnostics.screenshot",
+  "device.status",
   "app.navigate",
   "browser.open", "browser.navigate", "browser.reload",
   "browser.back", "browser.forward", "browser.set_viewport",
   "browser.get_state", "browser.tap", "browser.scroll",
-  "browser.type_text",
-  "capture.viewport", "capture.full_page", "capture.list",
-  "capture.inspect", "capture.delete_test_item",
-  "recording.start", "recording.stop", "recording.status",
-  "video.play", "video.pause", "video.seek",
-  "video.set_speed", "video.get_state",
-  "gallery.open", "gallery.open_item",
-  "image.zoom", "image.pan", "image.reset"
+  "capture.viewport", "capture.list",
+  "gallery.open"
 ]);
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
