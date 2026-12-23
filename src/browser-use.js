@@ -299,9 +299,13 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
               const increments=Math.floor(accumulator);
               if(increments>0){
                 accumulator-=increments;
-                const max=Math.max(0,el.scrollHeight-el.clientHeight);
-                const top=getTop();
-                if(top<max) setTop(Math.min(max,top+increments*stepPx));
+                let top=getTop();
+                for(let n=0;n<increments;n++){
+                  const max=Math.max(0,el.scrollHeight-el.clientHeight);
+                  if(top>=max) break;
+                  top=Math.min(max,top+stepPx);
+                  setTop(top);
+                }
               }
               const currentMax=Math.max(0,el.scrollHeight-el.clientHeight);
               if(getTop()>=currentMax-0.05)stableBottomFrames++;else stableBottomFrames=0;
