@@ -19,7 +19,14 @@ The Android debug handler currently enables only:
 - `capture.viewport`, `capture.list`
 - `gallery.open`
 
-Other commands listed later in this design document remain planned and must not be exposed by the relay/MCP service until implemented and tested. The Android 9 Tecno device has not yet been paired or tested with the bridge.
+Other commands listed later in this design document remain planned and must not be exposed by the relay/MCP service until implemented and tested. The debug bridge can also transfer a captured viewport preview:
+- The Android app creates a JPEG preview no wider than 1280 pixels.
+- Upload uses the paired device token over HTTPS; the original local PNG remains unchanged.
+- Relay accepts JPEG previews up to 4 MiB, limits uploads to 10 per device per minute, retains at most five per device and 100 total, and expires them after five minutes.
+- MCP retrieves the preview and returns it as image content so a connected controller can inspect the actual capture.
+- These are temporary test previews, not a replacement for the local Snapshots gallery.
+
+The Android 9 Tecno device has not yet been paired or tested with the bridge.
 
 ## Goal
 
