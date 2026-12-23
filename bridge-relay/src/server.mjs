@@ -3,6 +3,8 @@ import { randomBytes, randomInt, randomUUID, createHash, timingSafeEqual } from 
 import { WebSocketServer, WebSocket } from "ws";
 
 const MAX_BODY = 16 * 1024;
+const MAX_ARTIFACT_BYTES = 4 * 1024 * 1024;
+const ARTIFACT_TTL_MS = 5 * 60 * 1000;
 const MAX_PENDING = 8;
 const PAIR_TTL_MS = 5 * 60 * 1000;
 const DEVICE_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
@@ -38,6 +40,16 @@ const sendJson = (response, status, value) => {
     "x-content-type-options": "nosniff"
   });
   response.end(body);
+};
+const readBytes = async (request, maxBytes) => {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > maxBytes) throw Object.assign(new Error("Request body too large."), { status: 413 });
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 };
 const readJson = async (request) => {
   const chunks = [];
@@ -77,12 +89,14 @@ export function createRelayServer({
   const devices = new Map();
   const deviceSockets = new Map();
   const pending = new Map();
+  const artifacts = new Map();
   const rateBuckets = new Map();
 
   const prune = () => {
     const time = now();
     for (const [key, value] of pairings) if (value.expiresAt <= time) pairings.delete(key);
     for (const [key, value] of rateBuckets) if (value.resetAt <= time) rateBuckets.delete(key);
+    for (const [key, value] of artifacts) if (value.expiresAt <= time) artifacts.delete(key);
   };
   const rateLimit = (key, max, windowMs) => {
     prune();
@@ -148,6 +162,50 @@ export function createRelayServer({
         });
       }
 
+      const artifactUploadMatch = request.method === "POST" && url.pathname.match(/^\/v1\/device\/artifacts\/([0-9a-f-]{36})$/i);
+      if (artifactUploadMatch) {
+        const deviceId = artifactUploadMatch[1];
+        const device = devices.get(deviceId);
+        if (!device || device.revoked || device.expiresAt <= now() ||
+            !safeEqual(digest(bearer(request)), device.tokenHash)) {
+          return sendJson(response, 401, { error: "device_unauthorized" });
+        }
+        if (request.headers["content-type"] !== "image/jpeg") {
+          return sendJson(response, 415, { error: "jpeg_required" });
+        }
+        const bytes = await readBytes(request, MAX_ARTIFACT_BYTES);
+        if (!bytes.length) return sendJson(response, 400, { error: "empty_artifact" });
+        const artifactId = randomUUID();
+        const expiresAt = now() + ARTIFACT_TTL_MS;
+        artifacts.set(artifactId, { deviceId, bytes, contentType: "image/jpeg", createdAt: now(), expiresAt });
+        return sendJson(response, 201, {
+          artifact_id: artifactId,
+          device_id: deviceId,
+          content_type: "image/jpeg",
+          bytes: bytes.length,
+          expires_at: expiresAt,
+          expires_in_seconds: ARTIFACT_TTL_MS / 1000
+        });
+      }
+
+      const artifactDownloadMatch = request.method === "GET" && url.pathname.match(/^\/v1\/devices\/([0-9a-f-]{36})\/artifacts\/([0-9a-f-]{36})$/i);
+      if (artifactDownloadMatch) {
+        if (!authorised(request)) return sendJson(response, 401, { error: "unauthorized" });
+        const [, deviceId, artifactId] = artifactDownloadMatch;
+        const artifact = artifacts.get(artifactId);
+        if (!artifact || artifact.deviceId !== deviceId || artifact.expiresAt <= now()) {
+          artifacts.delete(artifactId);
+          return sendJson(response, 404, { error: "artifact_not_found_or_expired" });
+        }
+        response.writeHead(200, {
+          "content-type": artifact.contentType,
+          "content-length": artifact.bytes.length,
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff"
+        });
+        return response.end(artifact.bytes);
+      }
+
       if (request.method === "POST" && url.pathname === "/v1/commands") {
         if (!authorised(request)) return sendJson(response, 401, { error: "unauthorized" });
         const body = await readJson(request);
@@ -203,6 +261,9 @@ export function createRelayServer({
         if (!record) return sendJson(response, 404, { error: "device_not_found" });
         record.revoked = true;
         devices.delete(deviceId);
+        for (const [artifactId, artifact] of artifacts) {
+          if (artifact.deviceId === deviceId) artifacts.delete(artifactId);
+        }
         const socket = deviceSockets.get(deviceId);
         if (socket) socket.close(4001, "Device access revoked");
         deviceSockets.delete(deviceId);
