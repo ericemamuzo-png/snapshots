@@ -215,7 +215,7 @@ export async function captureBrowserUseStandalone(env, url, width, height, scale
   }
 }
 
-export async function streamBrowserUseRecording(env, sessionId, targetId, width, height, scale, duration, autoScroll, scrollSpeed, onFrame) {
+export async function streamBrowserUseRecording(env, sessionId, targetId, width, height, scale, duration, autoScroll, scrollSpeed, onFrame, onPrepared = async () => {}) {
   let connection;
   let frameDelivery = Promise.resolve();
   try {
@@ -264,6 +264,9 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
       const target = targetResult.result?.value || targetResult.result?.result?.value || {};
       if (!target.ok) throw new Error("Automatic scrolling could not start. " + String(target.reason || "No scrollable element was found."));
     }
+
+    // Browser preparation is complete. Wait until the client has initialized its encoder and output target.
+    await onPrepared();
 
     const effectiveScale = Math.min(scale, 1600 / width, 1200 / height);
     await connection.send("Page.startScreencast", {
