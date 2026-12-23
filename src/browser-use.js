@@ -223,7 +223,8 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
       if (message.method !== "Page.screencastFrame") return;
       const params = message.params || {};
       const acknowledge=()=>params.sessionId?connection?.send("Page.screencastFrameAck",{sessionId:params.sessionId}).catch(()=>{}):undefined;
-      if(params.data) frameDelivery=frameDelivery.then(()=>onFrame(params.data)).then(acknowledge,()=>{try{connection?.socket.close();}catch{}});
+      const captureTimestamp=Number.isFinite(params.metadata?.timestamp)?params.metadata.timestamp:null;
+      if(params.data) frameDelivery=frameDelivery.then(()=>onFrame(params.data,captureTimestamp)).then(acknowledge,()=>{try{connection?.socket.close();}catch{}});
       else acknowledge();
     });
     await connection.send("Page.enable");
@@ -308,20 +309,31 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
           html.style.setProperty("scroll-behavior", "auto", "important");
           body?.style.setProperty("scroll-behavior", "auto", "important");
 
-          const began = performance.now();
-          await new Promise(resolve => {
-            const tick = now => {
-              const progress = Math.min(1, (now - began) / Math.max(1, ${durationMs}));
-              const maxNow = Math.max(0, el.scrollHeight - el.clientHeight);
-              setTop(el, startTop + Math.max(0, maxNow - startTop) * progress);
-              if (progress < 1) requestAnimationFrame(tick);
-              else resolve();
-            };
-            requestAnimationFrame(tick);
-          });
+          const scrollStepPx = 12;
+          const scrollsPerSecond = 30;
+          const scrollIntervalMs = 1000 / scrollsPerSecond;
+          const scrollStartedAt = performance.now();
+          let stableBottomChecks = 0;
+          while (stableBottomChecks < 4) {
+            if (performance.now() - scrollStartedAt > 180000) {
+              throw new Error("Automatic scrolling stopped after the two-minute safety limit.");
+            }
+            const maxNow = Math.max(0, el.scrollHeight - el.clientHeight);
+            const currentTop = getTop(el);
+            if (currentTop < maxNow - 1) {
+              setTop(el, Math.min(maxNow, currentTop + scrollStepPx));
+              stableBottomChecks = 0;
+            } else {
+              await new Promise(resolve => setTimeout(resolve, 120));
+              const refreshedMax = Math.max(0, el.scrollHeight - el.clientHeight);
+              if (refreshedMax <= getTop(el) + 1) stableBottomChecks++;
+              else stableBottomChecks = 0;
+            }
+            await new Promise(resolve => setTimeout(resolve, scrollIntervalMs));
+          }
           const finalMax = Math.max(0, el.scrollHeight - el.clientHeight);
           setTop(el, finalMax);
-          await new Promise(resolve => setTimeout(resolve, 100));
+          await new Promise(resolve => setTimeout(resolve, 150));
           restore(el, savedEl); restore(html, savedHtml);
           if (body && savedBody) restore(body, savedBody);
           const endTop = getTop(el);
