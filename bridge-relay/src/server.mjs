@@ -63,8 +63,13 @@ export function createRelayServer({
   if (!controlToken || controlToken.length < 32) {
     throw new Error("RELAY_CONTROL_TOKEN must be at least 32 characters.");
   }
-  if (publicWssUrl && !publicWssUrl.startsWith("wss://")) {
-    throw new Error("RELAY_PUBLIC_WSS_URL must use wss://.");
+  let publicSocketOrigin;
+  try { publicSocketOrigin = new URL(publicWssUrl); } catch { publicSocketOrigin = null; }
+  if (!publicSocketOrigin || publicSocketOrigin.protocol !== "wss:" ||
+      !publicSocketOrigin.hostname || publicSocketOrigin.username ||
+      publicSocketOrigin.password || publicSocketOrigin.search ||
+      publicSocketOrigin.hash || (publicSocketOrigin.pathname !== "/" && publicSocketOrigin.pathname !== "")) {
+    throw new Error("RELAY_PUBLIC_WSS_URL must be a valid wss:// origin without a path, query or credentials.");
   }
 
   const pairings = new Map();
