@@ -318,6 +318,7 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
             stepAccumulator += (frameAt - lastFrameAt) * scrollStepsPerSecond / 1000;
             lastFrameAt = frameAt;
             const stepsDue = Math.floor(stepAccumulator);
+            let movedThisFrame = false;
             if (stepsDue > 0) {
               stepAccumulator -= stepsDue;
               let currentTop = getTop(el);
@@ -326,7 +327,10 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
                 if (currentTop >= maxNow - 1) break;
                 currentTop = Math.min(maxNow, currentTop + scrollStepPx);
                 setTop(el, currentTop);
+                movedThisFrame = true;
               }
+            }
+            if (movedThisFrame) {
               stableBottomChecks = 0;
             } else {
               const maxNow = Math.max(0, el.scrollHeight - el.clientHeight);
