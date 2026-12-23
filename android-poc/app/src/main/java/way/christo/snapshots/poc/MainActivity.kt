@@ -779,41 +779,53 @@ class MainActivity : Activity() {
                         webView.postDelayed({
                             webView.evaluateJavascript(
                                 "(function(){return window.scrollY || (document.scrollingElement ? document.scrollingElement.scrollTop : 0);})()"
-                            ) {
+                            ) { scrollRaw ->
                                 try {
-                                    webView.postInvalidateOnAnimation()
-                                    val bitmap = Bitmap.createBitmap(chosenWidth, chosenHeight, Bitmap.Config.ARGB_8888)
-                                    try {
-                                        val canvas = Canvas(bitmap)
-                                        canvas.drawColor(Color.WHITE)
-                                        val scale = minOf(
-                                            chosenWidth.toFloat() / webView.width,
-                                            chosenHeight.toFloat() / webView.height
-                                        )
-                                        canvas.save()
-                                        canvas.translate(
-                                            (chosenWidth - webView.width * scale) / 2f,
-                                            (chosenHeight - webView.height * scale) / 2f
-                                        )
-                                        canvas.scale(scale, scale)
-                                        webView.draw(canvas)
-                                        canvas.restore()
-
-                                        val file = File(
-                                            outputDirectory("image"),
-                                            "$base-part-${(index + 1).toString().padStart(3, '0')}.png"
-                                        )
-                                        FileOutputStream(file).use {
-                                            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) {
-                                                throw IllegalStateException("Could not encode screenshot segment.")
-                                            }
-                                        }
-                                        saved++
-                                    } finally {
-                                        bitmap.recycle()
+                                    val actualY = scrollRaw?.trim('"')?.toDoubleOrNull()?.toInt() ?: 0
+                                    if (targetY > 0 && kotlin.math.abs(actualY - targetY) > 8) {
+                                        throw IllegalStateException("The webpage did not scroll to segment ${index + 1}.")
                                     }
-                                    index++
-                                    captureNext()
+                                    // Let Android process an invalidation frame before drawing the WebView to a bitmap.
+                                    webView.postInvalidateOnAnimation()
+                                    webView.postDelayed({
+                                        try {
+                                            val bitmap = Bitmap.createBitmap(chosenWidth, chosenHeight, Bitmap.Config.ARGB_8888)
+                                            try {
+                                                val canvas = Canvas(bitmap)
+                                                canvas.drawColor(Color.WHITE)
+                                                val scale = minOf(
+                                                    chosenWidth.toFloat() / webView.width,
+                                                    chosenHeight.toFloat() / webView.height
+                                                )
+                                                canvas.save()
+                                                canvas.translate(
+                                                    (chosenWidth - webView.width * scale) / 2f,
+                                                    (chosenHeight - webView.height * scale) / 2f
+                                                )
+                                                canvas.scale(scale, scale)
+                                                webView.draw(canvas)
+                                                canvas.restore()
+
+                                                val file = File(
+                                                    outputDirectory("image"),
+                                                    "$base-part-${(index + 1).toString().padStart(3, '0')}.png"
+                                                )
+                                                FileOutputStream(file).use {
+                                                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) {
+                                                        throw IllegalStateException("Could not encode screenshot segment.")
+                                                    }
+                                                }
+                                                saved++
+                                            } finally {
+                                                bitmap.recycle()
+                                            }
+                                            index++
+                                            status.text = "Capturing webpage · $index/$count"
+                                            captureNext()
+                                        } catch (error: Exception) {
+                                            finish("Full-page capture stopped: ${error.message}", false)
+                                        }
+                                    }, 90)
                                 } catch (error: Exception) {
                                     finish("Full-page capture stopped: ${error.message}", false)
                                 }
