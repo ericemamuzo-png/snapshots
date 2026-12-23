@@ -71,7 +71,7 @@ class MainActivity : Activity() {
         val addressRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         address = EditText(this).apply {
             hint = "Enter website or search"
-            singleLine = true
+            setSingleLine(true)
             textSize = 14f
             setText("https://example.com")
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
@@ -183,11 +183,11 @@ class MainActivity : Activity() {
         ) { value ->
             try {
                 val parts = value.replace("\"", "").replace("{", "").replace("}", "").split(",")
-                val width = parts.first { it.trim().startsWith("w:") }.substringAfter(":").toFloat().toInt()
-                val height = parts.first { it.trim().startsWith("h:") }.substringAfter(":").toFloat().toInt()
-                val scale = resources.displayMetrics.density
-                val pixelWidth = (width * scale).coerceIn(1, 5000)
-                val pixelHeight = (height * scale).coerceIn(1, 12000)
+                val width = parts.first { it.trim().startsWith("w:") }.substringAfter(":").toInt()
+                val height = parts.first { it.trim().startsWith("h:") }.substringAfter(":").toInt()
+                val density = resources.displayMetrics.density
+                val pixelWidth = (width * density).toInt().coerceIn(1, 5000)
+                val pixelHeight = (height * density).toInt().coerceIn(1, 12000)
                 val bitmap = Bitmap.createBitmap(pixelWidth, pixelHeight, Bitmap.Config.ARGB_8888)
                 val oldX = webView.scrollX
                 val oldY = webView.scrollY
