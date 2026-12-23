@@ -244,7 +244,7 @@ $('convertBtn').addEventListener('click',async()=>{
 async function runRecording(){
  const autoScroll=$('autoScroll').checked,btn=$('recordBtn');
  if(!$('url').value){$('recordStatus').textContent='Enter a website URL first.';$('url').focus();return;}
- btn.disabled=true;btn.textContent='Recording…';$('recordStatus').textContent=activeBrowserSession?(autoScroll?'Recording with buffered frames and incremental scrolling…':'Recording the current visible screen…'):'Opening the website and recording…';$('videoPreview').style.display='none';
+ btn.disabled=true;btn.textContent='Preparing…';$('recordStatus').textContent='Preparing recording: checking browser, capture and video output…';$('videoPreview').style.display='none';
  let ws,canvas,context,stream,recorder,encoderOutput,videoSource,mediaLibrary;
  try{
   const width=Number($('width').value),height=Number($('height').value),scale=Number($('scale').value),duration=Number($('recordDuration').value),scrollSpeed=Number($('scrollSpeed').value);
@@ -255,16 +255,16 @@ async function runRecording(){
   let encoderMode='mediabunny',outputMime='video/mp4',fallbackChunks=[],fallbackStopPromise=null;
   let settled=false,doneReceived=false,finalizing=false,processing=false,receivedFrames=0,processedFrames=0;
   let firstCaptureTimestamp=null,lastMediaTimestamp=-1;
-  const frameQueue=[],ackWaiters=[];
-  let pendingFrames=0;
-  const MAX_BUFFERED_FRAMES=5;
+  const frameQueue=[];
+  let pendingBytes=0,clientPaused=false;
+  const MAX_BUFFERED_BYTES=16*1024*1024,RESUME_BUFFERED_BYTES=8*1024*1024;
   let resolveBlob,rejectBlob;
   const recordingBlob=new Promise((resolve,reject)=>{resolveBlob=resolve;rejectBlob=reject;});
   const stopTracks=()=>stream?.getTracks().forEach(track=>track.stop());
-  const sendFrameAck=()=>{try{if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'frame-ack'}));}catch{}};
-  const releaseBufferSlot=()=>{
-   pendingFrames=Math.max(0,pendingFrames-1);
-   if(ackWaiters.length&&pendingFrames<MAX_BUFFERED_FRAMES)ackWaiters.shift()();
+  const sendFlowControl=type=>{try{if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type}));}catch{}};
+  const releaseBufferSlot=message=>{
+   pendingBytes=Math.max(0,pendingBytes-(message.data?.length||0));
+   if(clientPaused&&pendingBytes<=RESUME_BUFFERED_BYTES){clientPaused=false;sendFlowControl('resume');}
   };
   const finishError=error=>{
    if(settled)return;settled=true;
@@ -302,7 +302,6 @@ async function runRecording(){
     recorder.addEventListener('dataavailable',event=>{if(event.data&&event.data.size)fallbackChunks.push(event.data);});
     recorder.addEventListener('error',event=>finishError(event.error||new Error('Video encoding failed.')));
     fallbackStopPromise=new Promise(resolve=>recorder.addEventListener('stop',resolve,{once:true}));
-    recorder.start(500);
    }
   };
   const processFrame=async message=>{
@@ -316,9 +315,10 @@ async function runRecording(){
      timestamp=Math.max(0,message.timestamp-firstCaptureTimestamp);
     }else timestamp=processedFrames/30;
     timestamp=Math.max(timestamp,lastMediaTimestamp+1/120);
+    const sampleDuration=processedFrames===0?1/30:Math.max(1/120,timestamp-lastMediaTimestamp);
     lastMediaTimestamp=timestamp;
     if(encoderMode==='mediabunny'){
-     const sample=new mediaLibrary.VideoSample(bitmap,{timestamp,duration:1/30});
+     const sample=new mediaLibrary.VideoSample(bitmap,{timestamp,duration:sampleDuration});
      try{await videoSource.add(sample);}finally{sample.close();}
     }else{
      context.drawImage(bitmap,0,0,canvas.width,canvas.height);
@@ -327,7 +327,7 @@ async function runRecording(){
    }finally{bitmap.close();}
   };
   const maybeFinalize=async()=>{
-   if(!doneReceived||processing||frameQueue.length||pendingFrames||finalizing||settled)return;
+   if(!doneReceived||processing||frameQueue.length||pendingBytes||finalizing||settled)return;
    finalizing=true;
    try{
     let blob;
@@ -352,7 +352,7 @@ async function runRecording(){
     await encoderReady;
     while(frameQueue.length){
      const message=frameQueue.shift();
-     try{await processFrame(message);}finally{releaseBufferSlot();}
+     try{await processFrame(message);}finally{releaseBufferSlot(message);}
     }
    }catch(error){finishError(error);}
    finally{processing=false;maybeFinalize();}
@@ -361,15 +361,24 @@ async function runRecording(){
   ws=new WebSocket(endpoint);
   ws.onmessage=event=>{
    let message;try{message=JSON.parse(event.data);}catch{return;}
-   if(message.type==='ready'){
+   if(message.type==='preparing'){
+    $('recordStatus').textContent='Preparing recording: browser, capture and video output are being initialized…';
     encoderReady=initializeEncoder();
-    encoderReady.catch(finishError);
+    encoderReady.then(()=>{
+     if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'client-ready'}));
+     $('recordStatus').textContent='Video output ready. Waiting for browser preparation to finish…';
+    }).catch(finishError);
+   }else if(message.type==='browser-ready'){
+    $('recordStatus').textContent='Browser ready. Verifying capture and video output…';
+   }else if(message.type==='recording'){
+    if(recorder&&recorder.state==='inactive')recorder.start(100);
+    btn.textContent='Recording…';
+    $('recordStatus').textContent=autoScroll?'Recording with automatic scrolling…':'Recording the current screen…';
    }else if(message.type==='frame'&&message.data){
     receivedFrames++;
-    pendingFrames++;
+    pendingBytes+=message.data.length;
+    if(pendingBytes>=MAX_BUFFERED_BYTES&&!clientPaused){clientPaused=true;sendFlowControl('pause');}
     frameQueue.push(message);
-    if(pendingFrames<MAX_BUFFERED_FRAMES)sendFrameAck();
-    else ackWaiters.push(sendFrameAck);
     drainFrames();
    }else if(message.type==='error'){
     finishError(new Error(message.message||'Screen recording failed.'));
@@ -555,26 +564,33 @@ export default {
         }
         const pair=new WebSocketPair(),client=pair[0],server=pair[1];
         server.accept();
-        let frameAckResolve=null;
+        let resolveClientReady;
+        const clientReady=new Promise(resolve=>{resolveClientReady=resolve;});
+        let clientPaused=false;
         server.addEventListener("message",event=>{
-          try { const message=JSON.parse(String(event.data)); if(message.type==="frame-ack"&&frameAckResolve){const resolve=frameAckResolve;frameAckResolve=null;resolve();} } catch {}
+          try {
+            const message=JSON.parse(String(event.data));
+            if(message.type==="client-ready")resolveClientReady?.();
+            else if(message.type==="pause")clientPaused=true;
+            else if(message.type==="resume")clientPaused=false;
+          } catch {}
         });
-        server.addEventListener("close",()=>{const resolve=frameAckResolve;frameAckResolve=null;resolve?.();});
         const safeSend=data=>{try{if(server.readyState===1)server.send(JSON.stringify(data));}catch{}};
-        const sendFrame=async data=>{
+        const sendFrame=async (data,timestamp)=>{
           if(server.readyState!==1)throw new Error("The recording connection closed before a frame was delivered.");
-          await new Promise((resolve,reject)=>{
-            let timer;
-            const finish=()=>{clearTimeout(timer);resolve();};
-            timer=setTimeout(()=>{if(frameAckResolve===finish)frameAckResolve=null;reject(new Error("The recording app did not accept a video frame into its buffer within 45 seconds."));},45000);
-            frameAckResolve=finish;
-            try{server.send(JSON.stringify({type:"frame",data}));}catch(error){clearTimeout(timer);frameAckResolve=null;reject(error);}
-          });
+          while(server.readyState===1&&(clientPaused||server.bufferedAmount>8*1024*1024)) await new Promise(resolve=>setTimeout(resolve,10));
+          if(server.readyState!==1)throw new Error("The recording connection closed before a frame was delivered.");
+          server.send(JSON.stringify({type:"frame",data,timestamp}));
         };
-        safeSend({type:"ready"});
+        safeSend({type:"preparing"});
         const task=(async()=>{
           try {
-            await streamBrowserUseRecording(env,sessionId,targetId,width,height,scale,duration,autoScroll,scrollSpeed,sendFrame);
+            await streamBrowserUseRecording(env,sessionId,targetId,width,height,scale,duration,autoScroll,scrollSpeed,sendFrame,async()=>{
+              safeSend({type:"browser-ready"});
+              await clientReady;
+              if(server.readyState!==1)throw new Error("The recording connection closed during preparation.");
+              safeSend({type:"recording"});
+            });
             safeSend({type:"done"});
           } catch(error) {
             safeSend({type:"error",message:String(error?.message||error).slice(0,400)});
