@@ -151,6 +151,19 @@ class MainActivity : Activity() {
         addressRow.addView(go, LinearLayout.LayoutParams(62, 50).apply { leftMargin = 8 })
         toolbar.addView(addressRow)
 
+        val navigationRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 6)
+        }
+        navigationRow.addView(appButton("Back") { if (webView.canGoBack()) webView.goBack() else toast("No previous webpage.") },
+            LinearLayout.LayoutParams(0, 42, 1f).apply { rightMargin = 4 })
+        navigationRow.addView(appButton("Forward") { if (webView.canGoForward()) webView.goForward() else toast("No next webpage.") },
+            LinearLayout.LayoutParams(0, 42, 1f).apply { leftMargin = 4; rightMargin = 4 })
+        navigationRow.addView(appButton("Reload") { webView.reload(); recordingWebView?.reload() },
+            LinearLayout.LayoutParams(0, 42, 1f).apply { leftMargin = 4 })
+        toolbar.addView(navigationRow)
+
         // Display selector: equal-width, touch-friendly options with a clear selected state.
         toolbar.addView(TextView(this).apply {
             text = "WEBSITE VIEW"
@@ -647,6 +660,7 @@ class MainActivity : Activity() {
         }
         status.text = "Loading…"
         webView.loadUrl(target)
+        recordingWebView?.loadUrl(target)
     }
 
     private fun showSnapOptions() {
@@ -1142,7 +1156,7 @@ class MainActivity : Activity() {
             return
         }
         when (currentPage) {
-            "browser" -> showHome()
+            "browser" -> if (webView.canGoBack()) webView.goBack() else showHome()
             "home" -> super.onBackPressed()
             else -> showHome()
         }
