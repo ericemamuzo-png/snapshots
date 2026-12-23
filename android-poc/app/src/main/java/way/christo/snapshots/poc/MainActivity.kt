@@ -1,0 +1,329 @@
+package way.christo.snapshots.poc
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Bundle
+import android.os.Environment
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Rect
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class MainActivity : Activity() {
+    private lateinit var webView: WebView
+    private lateinit var address: EditText
+    private lateinit var toolbar: LinearLayout
+    private lateinit var status: TextView
+    private lateinit var recordButton: Button
+    private var projectionManager: MediaProjectionManager? = null
+    private var projection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var recorder: MediaRecorder? = null
+    private var recordingFile: File? = null
+    private var recording = false
+    private var chosenWidth = 1280
+    private var chosenHeight = 720
+
+    companion object {
+        private const val REQUEST_CAPTURE = 4102
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        buildInterface()
+        webView.loadUrl("https://example.com")
+    }
+
+    private fun buildInterface() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+        }
+        toolbar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12, 10, 12, 8)
+            setBackgroundColor(Color.WHITE)
+        }
+        val addressRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        address = EditText(this).apply {
+            hint = "Enter website or search"
+            singleLine = true
+            textSize = 14f
+            setText("https://example.com")
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
+            setOnEditorActionListener { _, action, _ ->
+                if (action == android.view.inputmethod.EditorInfo.IME_ACTION_GO) {
+                    navigate(address.text.toString()); true
+                } else false
+            }
+        }
+        addressRow.addView(address, LinearLayout.LayoutParams(0, 48, 1f))
+        val go = Button(this).apply {
+            text = "GO"
+            setOnClickListener { navigate(address.text.toString()) }
+        }
+        addressRow.addView(go)
+        toolbar.addView(addressRow)
+
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val snap = Button(this).apply {
+            text = "SNAP"
+            setOnClickListener { showSnapOptions() }
+        }
+        recordButton = Button(this).apply {
+            text = "RECORD"
+            setOnClickListener { if (recording) stopRecording() else chooseResolutionAndStart() }
+        }
+        val back = Button(this).apply {
+            text = "BACK"
+            setOnClickListener { if (webView.canGoBack()) webView.goBack() }
+        }
+        controls.addView(back, LinearLayout.LayoutParams(0, 48, 1f))
+        controls.addView(snap, LinearLayout.LayoutParams(0, 48, 1f))
+        controls.addView(recordButton, LinearLayout.LayoutParams(0, 48, 1f))
+        toolbar.addView(controls)
+        status = TextView(this).apply {
+            text = "Ready"
+            textSize = 11f
+            setTextColor(Color.DKGRAY)
+            setPadding(4, 2, 4, 2)
+        }
+        toolbar.addView(status)
+
+        webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.loadsImagesAutomatically = true
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = false
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    address.setText(url ?: "")
+                    status.text = "Loaded"
+                }
+            }
+            webChromeClient = WebChromeClient()
+            setBackgroundColor(Color.WHITE)
+        }
+        root.addView(toolbar)
+        root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+    }
+
+    private fun navigate(raw: String) {
+        val value = raw.trim()
+        if (value.isEmpty()) return
+        val target = when {
+            value.startsWith("https://") || value.startsWith("http://") -> value
+            value.contains(".") && !value.contains(" ") -> "https://$value"
+            else -> "https://www.google.com/search?q=" + android.net.Uri.encode(value)
+        }
+        status.text = "Loading…"
+        webView.loadUrl(target)
+    }
+
+    private fun showSnapOptions() {
+        val options = arrayOf("Visible page area", "Full webpage")
+        AlertDialog.Builder(this)
+            .setTitle("Choose snapshot type")
+            .setItems(options) { _, which ->
+                if (which == 0) saveViewportSnapshot() else saveFullPageSnapshot()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun outputDirectory(kind: String): File {
+        val base = getExternalFilesDir(if (kind == "video") Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES)
+            ?: filesDir
+        return File(base, "Snapshots").apply { mkdirs() }
+    }
+
+    private fun fileName(ext: String): String {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        return "snapshots-$stamp.$ext"
+    }
+
+    private fun saveViewportSnapshot() {
+        val bitmap = Bitmap.createBitmap(webView.width, webView.height, Bitmap.Config.ARGB_8888)
+        webView.draw(Canvas(bitmap))
+        saveBitmap(bitmap)
+    }
+
+    private fun saveFullPageSnapshot() {
+        webView.evaluateJavascript(
+            "(function(){return {w:Math.max(document.documentElement.scrollWidth,document.body.scrollWidth),h:Math.max(document.documentElement.scrollHeight,document.body.scrollHeight)}})();"
+        ) { value ->
+            try {
+                val parts = value.replace("\"", "").replace("{", "").replace("}", "").split(",")
+                val width = parts.first { it.trim().startsWith("w:") }.substringAfter(":").toFloat().toInt()
+                val height = parts.first { it.trim().startsWith("h:") }.substringAfter(":").toFloat().toInt()
+                val scale = resources.displayMetrics.density
+                val pixelWidth = (width * scale).coerceIn(1, 5000)
+                val pixelHeight = (height * scale).coerceIn(1, 12000)
+                val bitmap = Bitmap.createBitmap(pixelWidth, pixelHeight, Bitmap.Config.ARGB_8888)
+                val oldX = webView.scrollX
+                val oldY = webView.scrollY
+                webView.scrollTo(0, 0)
+                webView.measure(
+                    View.MeasureSpec.makeMeasureSpec(pixelWidth, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(pixelHeight, View.MeasureSpec.EXACTLY)
+                )
+                webView.layout(0, 0, pixelWidth, pixelHeight)
+                webView.draw(Canvas(bitmap))
+                webView.scrollTo(oldX, oldY)
+                saveBitmap(bitmap)
+            } catch (_: Exception) {
+                toast("Full-page capture failed on this page. Try visible-area capture.")
+            }
+        }
+    }
+
+    private fun saveBitmap(bitmap: Bitmap) {
+        try {
+            val file = File(outputDirectory("image"), fileName("png"))
+            FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+            status.text = "Saved snapshot: ${file.name}"
+            toast("Snapshot saved")
+        } catch (error: Exception) {
+            toast("Snapshot failed: ${error.message}")
+        }
+    }
+
+    private fun chooseResolutionAndStart() {
+        val choices = arrayOf("1280 × 720 (HD)", "1920 × 1080 (Full HD)")
+        AlertDialog.Builder(this)
+            .setTitle("Recording resolution")
+            .setItems(choices) { _, which ->
+                if (which == 0) { chosenWidth = 1280; chosenHeight = 720 }
+                else { chosenWidth = 1920; chosenHeight = 1080 }
+                val intent = projectionManager?.createScreenCaptureIntent()
+                if (intent != null) startActivityForResult(intent, REQUEST_CAPTURE)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    @Deprecated("Activity result API retained for Android 9 proof of concept compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_CAPTURE || resultCode != RESULT_OK || data == null) return
+        try {
+            projection = projectionManager?.getMediaProjection(resultCode, data)
+            startNativeRecording()
+        } catch (error: Exception) {
+            toast("Could not start recording: ${error.message}")
+        }
+    }
+
+    private fun startNativeRecording() {
+        val dir = outputDirectory("video")
+        recordingFile = File(dir, fileName("mp4"))
+        val density = resources.displayMetrics.densityDpi
+        val mediaRecorder = if (android.os.Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
+        recorder = mediaRecorder
+        mediaRecorder.setVideoSource(MediaRecorder.VideoSource.SURFACE)
+        mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+        mediaRecorder.setOutputFile(recordingFile!!.absolutePath)
+        mediaRecorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+        mediaRecorder.setVideoSize(chosenWidth, chosenHeight)
+        mediaRecorder.setVideoFrameRate(30)
+        mediaRecorder.setVideoEncodingBitRate(6_000_000)
+        mediaRecorder.prepare()
+        val surface = mediaRecorder.surface
+        virtualDisplay = projection?.createVirtualDisplay(
+            "SnapshotsCapture", chosenWidth, chosenHeight, density,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            surface, null, null
+        )
+        mediaRecorder.start()
+        toolbar.visibility = View.GONE
+        window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        recording = true
+        recordButton.text = "STOP"
+        status.text = "Recording webpage at ${chosenWidth} × ${chosenHeight}"
+        toast("Recording started. Scroll the page normally.")
+    }
+
+    private fun stopRecording() {
+        try {
+            virtualDisplay?.release()
+            virtualDisplay = null
+            recorder?.stop()
+            recorder?.reset()
+            recorder?.release()
+            recorder = null
+            projection?.stop()
+            projection = null
+            recording = false
+            toolbar.visibility = View.VISIBLE
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+            recordButton.text = "RECORD"
+            val path = recordingFile?.absolutePath ?: "unknown"
+            status.text = "Saved video: ${recordingFile?.name}"
+            toast("Recording saved: $path")
+        } catch (error: Exception) {
+            toast("Recording could not be finalized: ${error.message}")
+            cleanupRecording()
+        }
+    }
+
+    private fun cleanupRecording() {
+        try { virtualDisplay?.release() } catch (_: Exception) {}
+        try { recorder?.reset(); recorder?.release() } catch (_: Exception) {}
+        try { projection?.stop() } catch (_: Exception) {}
+        virtualDisplay = null
+        recorder = null
+        projection = null
+        recording = false
+        toolbar.visibility = View.VISIBLE
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+        recordButton.text = "RECORD"
+    }
+
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    override fun onBackPressed() {
+        if (::webView.isInitialized && webView.canGoBack()) webView.goBack()
+        else super.onBackPressed()
+    }
+
+    override fun onDestroy() {
+        if (recording) cleanupRecording()
+        if (::webView.isInitialized) webView.destroy()
+        super.onDestroy()
+    }
+}
