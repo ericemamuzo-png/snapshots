@@ -58,6 +58,16 @@ export class PairingCode extends DurableObject {
   }
 }
 
+export class RateLimiter extends DurableObject {
+  async fetch(request){
+    const body=await readJson(request),now=Date.now(),windowMs=600000,max=10;
+    const current=await this.ctx.storage.get("window");
+    const state=!current||current.reset_at<=now?{count:0,reset_at:now+windowMs}:current;
+    state.count+=1;await this.ctx.storage.put("window",state);
+    return json({allowed:state.count<=max,remaining:Math.max(0,max-state.count),reset_at:state.reset_at},state.count<=max?200:429);
+  }
+}
+
 export class DeviceSession extends DurableObject {
   constructor(ctx,env){super(ctx,env);this.pending=new Map();}
   async fetch(request){
@@ -72,6 +82,7 @@ export class DeviceSession extends DurableObject {
       const device=await this.ctx.storage.get("device");
       const tokenHash=await sha(bearer(request));
       if(!device||device.revoked||device.expires_at<=Date.now()||!equal(tokenHash,device.token_hash))return json({error:"device_unauthorized"},401);
+      for(const existing of this.ctx.getWebSockets())existing.close(4002,"Replaced by a newer connection");
       const pair=new WebSocketPair();
       const client=pair[0],server=pair[1];
       this.ctx.acceptWebSocket(server);
@@ -166,12 +177,18 @@ export default {
    if(request.method==="GET"&&path==="/health")return json({ok:true,service:"snapshots-test-bridge",durable_state:true});
    if(request.method==="POST"&&path==="/v1/pairings"){
     if(!equal(bearer(request),env.RELAY_CONTROL_TOKEN))return json({error:"unauthorized"},401);
+    const ip=request.headers.get("cf-connecting-ip")||"unknown";
+    const limit=await env.LIMITERS.get(env.LIMITERS.idFromName("pair-create:"+ip)).fetch("https://limit.internal/check",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+    if(!limit.ok)return json({error:"rate_limited"},429);
     const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%100000000).padStart(8,"0");
     const hash=await sha(code),id=env.PAIRINGS.idFromName(hash),expires=Date.now()+300000;
     await env.PAIRINGS.get(id).fetch("https://pairing.internal/create",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({expires_at:expires})});
     return json({pairing_code:code,expires_at:expires,expires_in_seconds:300},201);
    }
    if(request.method==="POST"&&path==="/v1/pairings/exchange"){
+    const ip=request.headers.get("cf-connecting-ip")||"unknown";
+    const limit=await env.LIMITERS.get(env.LIMITERS.idFromName("pair-exchange:"+ip)).fetch("https://limit.internal/check",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+    if(!limit.ok)return json({error:"rate_limited"},429);
     const body=await readJson(request),code=typeof body.code==="string"?body.code:"";
     if(!/^\d{8}$/.test(code))return json({error:"invalid_pairing_code"},400);
     const consumed=await relayPair(env,code);if(!consumed.ok)return consumed;
