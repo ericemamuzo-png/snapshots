@@ -17,6 +17,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.VideoView
+import android.widget.MediaController
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -25,6 +29,8 @@ import android.hardware.display.VirtualDisplay
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.BitmapFactory
+import android.net.Uri
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -45,6 +51,10 @@ class MainActivity : Activity() {
     private var recording = false
     private var chosenWidth = 1280
     private var chosenHeight = 720
+    private var displayMode = "Mobile"
+    private var pageFrame: FrameLayout? = null
+    private var targetViewportWidth = 0
+    private var targetViewportHeight = 0
 
     companion object {
         private const val REQUEST_CAPTURE = 4102
@@ -105,13 +115,18 @@ class MainActivity : Activity() {
             text = "BACK"
             setOnClickListener { if (webView.canGoBack()) webView.goBack() }
         }
-        val virtualTest = Button(this).apply {
-            text = "VIRTUAL TEST"
-            setOnClickListener { startActivity(Intent(this@MainActivity, VirtualDisplayTestActivity::class.java)) }
+        val mode = Button(this).apply {
+            text = "MODE"
+            setOnClickListener { chooseDisplayMode() }
+        }
+        val files = Button(this).apply {
+            text = "FILES"
+            setOnClickListener { showCaptureLibrary() }
         }
         controls.addView(back, LinearLayout.LayoutParams(0, 48, 1f))
-        controls.addView(virtualTest, LinearLayout.LayoutParams(0, 48, 1f))
+        controls.addView(mode, LinearLayout.LayoutParams(0, 48, 1f))
         controls.addView(snap, LinearLayout.LayoutParams(0, 48, 1f))
+        controls.addView(files, LinearLayout.LayoutParams(0, 48, 1f))
         controls.addView(recordButton, LinearLayout.LayoutParams(0, 48, 1f))
         toolbar.addView(controls)
         status = TextView(this).apply {
@@ -138,8 +153,147 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.WHITE)
         }
         root.addView(toolbar)
-        root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
+        pageFrame = FrameLayout(this).apply {
+            clipChildren = true
+            clipToPadding = true
+            setBackgroundColor(Color.WHITE)
+        }
+        pageFrame?.addView(webView, FrameLayout.LayoutParams(-1, -1))
+        root.addView(pageFrame, LinearLayout.LayoutParams(-1, 0, 1f))
+        pageFrame?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> applyViewportLayout() }
         setContentView(root)
+    }
+
+    private fun chooseDisplayMode() {
+        val modes = arrayOf("Mobile (390 × 844)", "Tablet (1024 × 768)", "Desktop (1920 × 1080)")
+        AlertDialog.Builder(this)
+            .setTitle("Website display mode")
+            .setItems(modes) { _, which ->
+                displayMode = when (which) { 1 -> "Tablet"; 2 -> "Desktop"; else -> "Mobile" }
+                applyDisplayMode(reload = true)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun applyDisplayMode(reload: Boolean) {
+        val currentUrl = webView.url
+        val density = resources.displayMetrics.density
+        val params = webView.layoutParams as? FrameLayout.LayoutParams
+        when (displayMode) {
+            "Tablet" -> {
+                targetViewportWidth = 1024
+                targetViewportHeight = 768
+                webView.settings.userAgentString = "Mozilla/5.0 (Linux; Android 10; Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                webView.settings.useWideViewPort = true
+                webView.settings.loadWithOverviewMode = false
+                params?.width = (targetViewportWidth * density).toInt()
+                params?.height = (targetViewportHeight * density).toInt()
+                params?.gravity = Gravity.TOP or Gravity.LEFT
+            }
+            "Desktop" -> {
+                targetViewportWidth = 1920
+                targetViewportHeight = 1080
+                webView.settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                webView.settings.useWideViewPort = true
+                webView.settings.loadWithOverviewMode = false
+                params?.width = (targetViewportWidth * density).toInt()
+                params?.height = (targetViewportHeight * density).toInt()
+                params?.gravity = Gravity.TOP or Gravity.LEFT
+            }
+            else -> {
+                targetViewportWidth = 0
+                targetViewportHeight = 0
+                webView.settings.userAgentString = WebView(this).settings.userAgentString
+                webView.settings.useWideViewPort = true
+                webView.settings.loadWithOverviewMode = false
+                params?.width = -1
+                params?.height = -1
+            }
+        }
+        if (params != null) webView.layoutParams = params
+        applyViewportLayout()
+        status.text = "$displayMode website mode"
+        if (reload && !currentUrl.isNullOrBlank()) webView.reload()
+    }
+
+    private fun applyViewportLayout() {
+        val frame = pageFrame ?: return
+        if (displayMode == "Mobile" || targetViewportWidth == 0) {
+            webView.pivotX = 0f
+            webView.pivotY = 0f
+            webView.scaleX = 1f
+            webView.scaleY = 1f
+            return
+        }
+        val density = resources.displayMetrics.density
+        val contentWidth = targetViewportWidth * density
+        val contentHeight = targetViewportHeight * density
+        if (contentWidth <= 0f || contentHeight <= 0f || frame.width <= 0 || frame.height <= 0) return
+        val scale = minOf(frame.width / contentWidth, frame.height / contentHeight)
+        webView.pivotX = 0f
+        webView.pivotY = 0f
+        webView.scaleX = scale
+        webView.scaleY = scale
+    }
+
+    private fun showCaptureLibrary() {
+        val images = outputDirectory("image").listFiles()?.filter { it.isFile && it.extension.equals("png", true) } ?: emptyList()
+        val videos = outputDirectory("video").listFiles()?.filter { it.isFile && it.extension.equals("mp4", true) } ?: emptyList()
+        val files = (images + videos).sortedByDescending { it.lastModified() }
+        if (files.isEmpty()) {
+            AlertDialog.Builder(this).setTitle("Captures").setMessage("No snapshots or recordings have been saved yet.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val labels = files.map { file ->
+            val kind = if (file.extension.equals("png", true)) "PHOTO" else "VIDEO"
+            "$kind  •  ${file.name}"
+        }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Your captures (${files.size})").setItems(labels) { _, which ->
+            val selected = files[which]
+            if (selected.extension.equals("png", true)) openImageCapture(selected) else openVideoCapture(selected)
+        }.setNegativeButton("Close", null).show()
+    }
+
+    private fun openImageCapture(file: File) {
+        val image = ImageView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            var sample = 1
+            while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
+            val options = BitmapFactory.Options().apply { inSampleSize = sample.coerceAtLeast(1) }
+            setImageBitmap(BitmapFactory.decodeFile(file.absolutePath, options))
+        }
+        val container = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(image, FrameLayout.LayoutParams(-1, -1))
+        }
+        val dialog = AlertDialog.Builder(this).setTitle(file.name).setView(container)
+            .setPositiveButton("Close", null).create()
+        dialog.show()
+        dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * 0.78f).toInt())
+    }
+
+    private fun openVideoCapture(file: File) {
+        val player = VideoView(this)
+        val controller = MediaController(this)
+        controller.setAnchorView(player)
+        player.setMediaController(controller)
+        player.setVideoURI(Uri.fromFile(file))
+        val container = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(player, FrameLayout.LayoutParams(-1, -1))
+        }
+        val dialog = AlertDialog.Builder(this).setTitle(file.name).setView(container)
+            .setPositiveButton("Close", null).create()
+        dialog.setOnDismissListener { player.stopPlayback() }
+        dialog.show()
+        dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * 0.65f).toInt())
+        player.setOnPreparedListener { player.start() }
     }
 
     private fun navigate(raw: String) {
