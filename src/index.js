@@ -242,65 +242,158 @@ $('convertBtn').addEventListener('click',async()=>{
 async function runRecording(){
  const autoScroll=$('autoScroll').checked,btn=$('recordBtn');
  if(!$('url').value){$('recordStatus').textContent='Enter a website URL first.';$('url').focus();return;}
- btn.disabled=true;btn.textContent='Recording…';$('recordStatus').textContent=activeBrowserSession?(autoScroll?'Recording from your current browser position to the bottom…':'Recording only the current visible screen…'):'Opening the website and recording…';$('videoPreview').style.display='none';
- let ws,stream,recorder;
+ btn.disabled=true;btn.textContent='Recording…';$('recordStatus').textContent=activeBrowserSession?(autoScroll?'Recording with buffered frames and incremental scrolling…':'Recording the current visible screen…'):'Opening the website and recording…';$('videoPreview').style.display='none';
+ let ws,canvas,context,stream,recorder,encoderOutput,videoSource,mediaLibrary;
  try{
   const width=Number($('width').value),height=Number($('height').value),scale=Number($('scale').value),duration=Number($('recordDuration').value);
   const endpoint=new URL('/api/record-stream',location.href);endpoint.protocol=location.protocol==='https:'?'wss:':'ws:';
   for(const [key,value] of Object.entries({width,height,scale,duration,autoScroll:autoScroll?'1':'0',url:$('url').value,...(activeBrowserSession||{})}))if(value!==undefined)endpoint.searchParams.set(key,String(value));
-  const canvas=document.createElement('canvas'),effectiveScale=Math.min(scale,1600/width,1200/height);
-  canvas.width=Math.max(320,Math.floor(width*effectiveScale));canvas.height=Math.max(320,Math.floor(height*effectiveScale));
-  const context=canvas.getContext('2d',{alpha:false});context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
-  const blob=await new Promise((resolve,reject)=>{
-   let settled=false,receivedFrames=0,doneReceived=false,frameQueue=Promise.resolve();
-   const stopRecorder=()=>{if(recorder&&recorder.state!=='inactive')recorder.stop();};
-   const finishError=error=>{if(settled)return;settled=true;try{ws?.close();}catch{}stream?.getTracks().forEach(track=>track.stop());reject(error instanceof Error?error:new Error(String(error)));};
-   ws=new WebSocket(endpoint);
-   ws.onmessage=event=>{
-    let message;try{message=JSON.parse(event.data);}catch{return;}
-    if(message.type==='ready'){
-     try{
-      if(!canvas.captureStream||!window.MediaRecorder)throw new Error('This browser cannot encode the streamed recording.');
-      stream=canvas.captureStream(24);
-      const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(type=>MediaRecorder.isTypeSupported(type));
-      if(!mime)throw new Error('This browser does not support WebM video encoding.');
-      const chunks=[];recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:2500000});
-      recorder.addEventListener('dataavailable',e=>{if(e.data&&e.data.size)chunks.push(e.data);});
-      recorder.addEventListener('error',e=>finishError(e.error||new Error('Video encoding failed.')));
-      recorder.addEventListener('stop',()=>{
-       if(settled)return;settled=true;stream?.getTracks().forEach(track=>track.stop());
-       const result=new Blob(chunks,{type:recorder.mimeType||'video/webm'});
-       if(!result.size)reject(new Error('The browser returned an empty recording.'));else resolve(result);
-      },{once:true});
-      recorder.start(500);
-     }catch(error){finishError(error);}
-    }else if(message.type==='frame'&&message.data){
-     receivedFrames++;
-     const frameData=message.data;
-     frameQueue=frameQueue.then(()=>new Promise(resolve=>{
-      const acknowledge=()=>{try{if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'frame-ack'}));}catch{};resolve();};
-      const image=new Image();
-      image.onload=()=>{try{context.drawImage(image,0,0,canvas.width,canvas.height);}finally{acknowledge();}};
-      image.onerror=acknowledge;
-      image.src='data:image/jpeg;base64,'+frameData;
-     })).catch(()=>{try{if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'frame-ack'}));}catch{};});
-    }else if(message.type==='error'){finishError(new Error(message.message||'Screen recording failed.'));}
-    else if(message.type==='done'){
-     doneReceived=true;
-     if(!receivedFrames){finishError(new Error('The browser did not send any recording frames.'));return;}
-     frameQueue.finally(()=>setTimeout(stopRecorder,350));
+  const effectiveScale=Math.min(scale,1600/width,1200/height);
+  const outputWidth=Math.max(320,Math.floor(width*effectiveScale)),outputHeight=Math.max(320,Math.floor(height*effectiveScale));
+  let encoderMode='mediabunny',outputMime='video/mp4',fallbackChunks=[],fallbackStopPromise=null;
+  let settled=false,doneReceived=false,finalizing=false,processing=false,receivedFrames=0,processedFrames=0;
+  let firstCaptureTimestamp=null,lastMediaTimestamp=-1;
+  const frameQueue=[],ackWaiters=[];
+  let pendingFrames=0;
+  const MAX_BUFFERED_FRAMES=5;
+  let resolveBlob,rejectBlob;
+  const recordingBlob=new Promise((resolve,reject)=>{resolveBlob=resolve;rejectBlob=reject;});
+  const stopTracks=()=>stream?.getTracks().forEach(track=>track.stop());
+  const sendFrameAck=()=>{try{if(ws?.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'frame-ack'}));}catch{}};
+  const releaseBufferSlot=()=>{
+   pendingFrames=Math.max(0,pendingFrames-1);
+   if(ackWaiters.length&&pendingFrames<MAX_BUFFERED_FRAMES)ackWaiters.shift()();
+  };
+  const finishError=error=>{
+   if(settled)return;settled=true;
+   try{ws?.close();}catch{}stopTracks();
+   rejectBlob(error instanceof Error?error:new Error(String(error)));
+  };
+  const initializeEncoder=async()=>{
+   try{
+    if(!window.VideoEncoder||!window.VideoFrame||!window.createImageBitmap)throw new Error('WebCodecs is unavailable.');
+    mediaLibrary=await import('https://esm.sh/mediabunny@1.66.8');
+    let format=new mediaLibrary.Mp4OutputFormat();
+    let codec=await mediaLibrary.getFirstEncodableVideoCodec(format.getSupportedVideoCodecs(),{width:outputWidth,height:outputHeight});
+    if(!codec){
+     format=new mediaLibrary.WebMOutputFormat();
+     codec=await mediaLibrary.getFirstEncodableVideoCodec(format.getSupportedVideoCodecs(),{width:outputWidth,height:outputHeight});
     }
-   };
-   ws.onerror=()=>finishError(new Error('The recording connection failed.'));
-   ws.onclose=()=>{if(!settled&&!doneReceived&&(!recorder||recorder.state==='inactive'))finishError(new Error('The recording connection closed unexpectedly.'));};
-  });
+    if(!codec)throw new Error('No compatible WebCodecs video encoder is available.');
+    encoderOutput=new mediaLibrary.Output({format,target:new mediaLibrary.BufferTarget()});
+    videoSource=new mediaLibrary.VideoSampleSource({codec,quality:new mediaLibrary.Quality({bitrate:2500000})});
+    encoderOutput.addVideoTrack(videoSource);
+    await encoderOutput.start();
+    outputMime=format.mimeType||'video/webm';
+    encoderMode='mediabunny';
+   }catch(error){
+    encoderMode='mediarecorder';
+    canvas=document.createElement('canvas');canvas.width=outputWidth;canvas.height=outputHeight;
+    context=canvas.getContext('2d',{alpha:false});
+    if(!context||!canvas.captureStream||!window.MediaRecorder)throw new Error('Neither WebCodecs nor MediaRecorder is available for this browser.');
+    context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
+    stream=canvas.captureStream(30);
+    const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(type=>MediaRecorder.isTypeSupported(type));
+    if(!mime)throw new Error('This browser does not support WebM video encoding.');
+    outputMime=mime;
+    recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:2500000});
+    recorder.addEventListener('dataavailable',event=>{if(event.data&&event.data.size)fallbackChunks.push(event.data);});
+    recorder.addEventListener('error',event=>finishError(event.error||new Error('Video encoding failed.')));
+    fallbackStopPromise=new Promise(resolve=>recorder.addEventListener('stop',resolve,{once:true}));
+    recorder.start(500);
+   }
+  };
+  const processFrame=async message=>{
+   const binary=atob(message.data),bytes=new Uint8Array(binary.length);
+   for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+   const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/jpeg'}));
+   try{
+    let timestamp;
+    if(Number.isFinite(message.timestamp)){
+     if(firstCaptureTimestamp===null)firstCaptureTimestamp=message.timestamp;
+     timestamp=Math.max(0,message.timestamp-firstCaptureTimestamp);
+    }else timestamp=processedFrames/30;
+    timestamp=Math.max(timestamp,lastMediaTimestamp+1/120);
+    lastMediaTimestamp=timestamp;
+    if(encoderMode==='mediabunny'){
+     const sample=new mediaLibrary.VideoSample(bitmap,{timestamp,duration:1/30});
+     try{await videoSource.add(sample);}finally{sample.close();}
+    }else{
+     context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    }
+    processedFrames++;
+   }finally{bitmap.close();}
+  };
+  const maybeFinalize=async()=>{
+   if(!doneReceived||processing||frameQueue.length||pendingFrames||finalizing||settled)return;
+   finalizing=true;
+   try{
+    let blob;
+    if(encoderMode==='mediabunny'){
+     videoSource.close();
+     await encoderOutput.finalize();
+     const buffer=encoderOutput.target.buffer;
+     if(!buffer)throw new Error('The video encoder did not produce an output file.');
+     blob=new Blob([buffer],{type:outputMime});
+    }else{
+     if(recorder&&recorder.state!=='inactive'){recorder.stop();await fallbackStopPromise;}
+     blob=new Blob(fallbackChunks,{type:outputMime});
+    }
+    if(!blob.size)throw new Error('The browser returned an empty recording.');
+    settled=true;stopTracks();resolveBlob(blob);
+   }catch(error){finishError(error);}
+  };
+  const drainFrames=async()=>{
+   if(processing)return;
+   processing=true;
+   try{
+    await encoderReady;
+    while(frameQueue.length){
+     const message=frameQueue.shift();
+     try{await processFrame(message);}finally{releaseBufferSlot();}
+    }
+   }catch(error){finishError(error);}
+   finally{processing=false;maybeFinalize();}
+  };
+  let encoderReady;
+  ws=new WebSocket(endpoint);
+  ws.onmessage=event=>{
+   let message;try{message=JSON.parse(event.data);}catch{return;}
+   if(message.type==='ready'){
+    encoderReady=initializeEncoder();
+    encoderReady.catch(finishError);
+   }else if(message.type==='frame'&&message.data){
+    receivedFrames++;
+    pendingFrames++;
+    frameQueue.push(message);
+    if(pendingFrames<MAX_BUFFERED_FRAMES)sendFrameAck();
+    else ackWaiters.push(sendFrameAck);
+    drainFrames();
+   }else if(message.type==='error'){
+    finishError(new Error(message.message||'Screen recording failed.'));
+   }else if(message.type==='done'){
+    doneReceived=true;
+    if(!receivedFrames){finishError(new Error('The browser did not send any recording frames.'));return;}
+    maybeFinalize();
+   }
+  };
+  ws.onerror=()=>finishError(new Error('The recording connection failed.'));
+  ws.onclose=()=>{if(!settled&&!doneReceived)finishError(new Error('The recording connection closed unexpectedly.'));};
+  const blob=await recordingBlob;
   if(lastVideoUrl)URL.revokeObjectURL(lastVideoUrl);
   lastVideoUrl=URL.createObjectURL(blob);$('recordedVideo').src=lastVideoUrl;$('videoDownload').href=lastVideoUrl;
-  const host=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-');$('videoDownload').download=host+(autoScroll?'-from-position-to-end':'-current-screen')+'.webm';
-  $('videoMeta').textContent=duration+' seconds · '+(blob.size/1024).toFixed(1)+' KB · WebM video (silent)';
-  $('videoPreview').style.display='block';$('recordStatus').textContent='Recording completed.';$('convertStatus').textContent=supportedH264Mp4Type()&&typeof $('recordedVideo').captureStream==='function'?'H.264 export is available on this browser.':'H.264 export is not available in this browser; the WebM recording is unchanged.';$('convertBtn').disabled=!supportedH264Mp4Type()||typeof $('recordedVideo').captureStream!=='function';$('convertBtn').textContent='Prepare Android-compatible MP4';
+  const host=(new URL($('url').value)).hostname.replace(/[^a-z0-9.-]/gi,'-');
+  const isMp4=blob.type.toLowerCase().includes('mp4');
+  $('videoDownload').download=host+(autoScroll?'-from-position-to-end':'-current-screen')+(isMp4?'.mp4':'.webm');
+  $('videoMeta').textContent=(blob.size/1024).toFixed(1)+' KB · '+processedFrames+' frames · '+(isMp4?'MP4 video':'WebM video')+' · '+(encoderMode==='mediabunny'?'WebCodecs encoder':'browser fallback');
+  $('videoPreview').style.display='block';
+  $('recordStatus').textContent='Recording completed.';
+  $('convertStatus').textContent=isMp4?'MP4 was encoded directly during recording.':'WebM was recorded using the browser fallback. MP4 conversion remains available where supported.';
+  $('convertBtn').style.display=isMp4?'none':'';
+  $('convertBtn').disabled=isMp4||!supportedH264Mp4Type()||typeof $('recordedVideo').captureStream!=='function';
+  $('convertBtn').textContent='Prepare Android-compatible MP4';
  }catch(err){$('recordStatus').textContent=err.message;if(err.message==='Unauthorized')await check();}
- finally{try{ws?.close();}catch{};btn.disabled=false;btn.textContent='Record screen';}
+ finally{try{ws?.close();}catch{};stopTracks();btn.disabled=false;btn.textContent='Record screen';}
 }
 $('recordBtn').addEventListener('click',runRecording);
 $('again').addEventListener('click',()=>$('url').focus());
