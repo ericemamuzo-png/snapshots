@@ -105,7 +105,12 @@ class MainActivity : Activity() {
             text = "BACK"
             setOnClickListener { if (webView.canGoBack()) webView.goBack() }
         }
+        val virtualTest = Button(this).apply {
+            text = "VIRTUAL TEST"
+            setOnClickListener { startActivity(Intent(this@MainActivity, VirtualDisplayTestActivity::class.java)) }
+        }
         controls.addView(back, LinearLayout.LayoutParams(0, 48, 1f))
+        controls.addView(virtualTest, LinearLayout.LayoutParams(0, 48, 1f))
         controls.addView(snap, LinearLayout.LayoutParams(0, 48, 1f))
         controls.addView(recordButton, LinearLayout.LayoutParams(0, 48, 1f))
         toolbar.addView(controls)
