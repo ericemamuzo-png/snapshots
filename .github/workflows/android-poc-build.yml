@@ -1,9 +1,12 @@
-name: Android capture POC build
+name: Android POC build and emulator tests
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+    paths:
+      - "android-poc/**"
+      - ".github/workflows/android-poc-build.yml"
+  pull_request:
     paths:
       - "android-poc/**"
       - ".github/workflows/android-poc-build.yml"
@@ -13,39 +16,60 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  unit-and-build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-
-      - name: Run debug bridge unit tests
+      - name: Run unit tests
         working-directory: android-poc
         run: gradle testDebugUnitTest --stacktrace
-
-      - name: Build debug APK
+      - name: Build debug and release APKs
         working-directory: android-poc
-        run: gradle assembleDebug --stacktrace
-
-      - name: Build release variant to verify debug bridge isolation
-        working-directory: android-poc
-        run: gradle assembleRelease -x lintVitalRelease --stacktrace
-
+        run: gradle assembleDebug assembleRelease -x lintVitalRelease --stacktrace
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: snapshots-android-poc-debug
           path: android-poc/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 14
+
+  emulator-instrumentation:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [28, 35]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Run Android instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            cd android-poc
+            gradle connectedDebugAndroidTest --stacktrace
+      - name: Upload instrumentation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshots-emulator-api-${{ matrix.api-level }}-reports
+          path: |
+            android-poc/app/build/reports/androidTests/
+            android-poc/app/build/outputs/androidTest-results/
+          if-no-files-found: ignore
           retention-days: 14
