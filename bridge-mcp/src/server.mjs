@@ -155,7 +155,10 @@ export function createBridgeMcpServer({
     try {
       await mcpReady;
       await transport.handleRequest(req, res, body);
-    } catch {
+    } catch (error) {
+      if (process.env.NODE_ENV === "test") {
+        process.stderr.write("MCP test diagnostic: " + (error?.stack || error?.message || "unknown error") + "\\n");
+      }
       if (!res.headersSent) sendJson(res, 500, { error: "mcp_request_failed" });
     }
   });
