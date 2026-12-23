@@ -51,3 +51,6 @@ The next target is to route the same rendered frames through OpenGL to both the 
 - SurfaceTexture: https://developer.android.com/reference/android/graphics/SurfaceTexture
 - WebView: https://developer.android.com/develop/ui/views/layout/webapps/webview
 - MediaCodec: https://developer.android.com/reference/android/media/MediaCodec
+
+
+Build trigger check: this commit intentionally updates an Android POC path so the branch build workflow can package the current test source.
