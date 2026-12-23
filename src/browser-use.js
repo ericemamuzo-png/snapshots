@@ -275,10 +275,7 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
           for (const el of document.querySelectorAll("*")) {
             if (/(auto|scroll|overlay)/.test(getComputedStyle(el).overflowY)) add(el);
           }
-          candidates.sort((a, b) => {
-            if (a.root !== b.root) return a.root ? -1 : 1;
-            return b.max * Math.sqrt(b.area) - a.max * Math.sqrt(a.area);
-          });
+          candidates.sort((a, b) => b.max * Math.sqrt(b.area) - a.max * Math.sqrt(a.area));
           if (!candidates.length) return { ok: false, reason: "No visible scrollable element has remaining content." };
           let chosen = null;
           for (const candidate of candidates) {
