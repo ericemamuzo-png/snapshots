@@ -55,6 +55,7 @@ class MainActivity : Activity() {
     private var pageFrame: FrameLayout? = null
     private var targetViewportWidth = 0
     private var targetViewportHeight = 0
+    private var mobileUserAgent = ""
 
     companion object {
         private const val REQUEST_CAPTURE = 4102
@@ -152,6 +153,7 @@ class MainActivity : Activity() {
             webChromeClient = WebChromeClient()
             setBackgroundColor(Color.WHITE)
         }
+        mobileUserAgent = webView.settings.userAgentString
         root.addView(toolbar)
         pageFrame = FrameLayout(this).apply {
             clipChildren = true
@@ -204,7 +206,7 @@ class MainActivity : Activity() {
             else -> {
                 targetViewportWidth = 0
                 targetViewportHeight = 0
-                webView.settings.userAgentString = WebView(this).settings.userAgentString
+                webView.settings.userAgentString = mobileUserAgent
                 webView.settings.useWideViewPort = true
                 webView.settings.loadWithOverviewMode = false
                 params?.width = -1
