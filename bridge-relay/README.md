@@ -12,7 +12,7 @@ Requirements: Node.js 20 or newer.
 
 ```sh
 npm install
-RELAY_CONTROL_TOKEN="$(openssl rand -hex 32)" npm start
+RELAY_CONTROL_TOKEN="$(openssl rand -hex 32)" RELAY_PUBLIC_WSS_URL="wss://your-relay-host" npm start
 ```
 
 The control token is required by the pairing coordinator and the future MCP service. Keep it on the server; never place it in the APK or paste it into ChatGPT.
@@ -25,7 +25,7 @@ The control token is required by the pairing coordinator and the future MCP serv
 - `POST /v1/commands` — requires the control bearer token; forwards one allow-listed, expiring command to a connected device and waits for its matching response.
 - `POST /v1/devices/{device_id}/revoke` — requires the control bearer token; revokes the token and closes its connection.
 
-Device WebSocket authentication uses a per-device bearer token. The WebSocket endpoint is `/v1/device/socket/{device_id}`. Use TLS at the hosting edge and set `RELAY_PUBLIC_WSS_URL` to the public `wss://` origin.
+Device WebSocket authentication uses a per-device bearer token. The WebSocket endpoint is `/v1/device/socket/{device_id}`. Use TLS at the hosting edge and set the required `RELAY_PUBLIC_WSS_URL` to the public `wss://` origin (origin only, no path or query).
 
 ## Limits
 
