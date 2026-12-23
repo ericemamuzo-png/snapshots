@@ -36,6 +36,10 @@ internal class DebugCommandRouter(
             return failure(id, "expired", "Command is expired or has an invalid lifetime.")
         }
 
+        if (request.has("args") && !request.isNull("args") && request.optJSONObject("args") == null) {
+            return failure(id, "invalid_arguments", "Command arguments must be a JSON object.")
+        }
+
         val args = request.optJSONObject("args") ?: JSONObject()
         val validationError = validateArguments(command, args)
         if (validationError != null) {
