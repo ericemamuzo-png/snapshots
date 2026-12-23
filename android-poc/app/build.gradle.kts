@@ -24,7 +24,7 @@ android {
         dependsOn("generateSnapshotsLauncherIcon")
     }
 
-    defaultConfig {
+    testOptions {\n        unitTests.isIncludeAndroidResources = true\n    }\n\n    defaultConfig {
         applicationId = "way.christo.snapshots.poc"
         minSdk = 28
         targetSdk = 32
@@ -40,3 +40,4 @@ android {
         jvmTarget = "17"
     }
 }
+\ndependencies {\n    testImplementation("junit:junit:4.13.2")\n}\n
