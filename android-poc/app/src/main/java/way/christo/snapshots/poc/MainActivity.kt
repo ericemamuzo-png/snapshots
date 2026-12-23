@@ -30,6 +30,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.BitmapFactory
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import java.io.File
 import java.io.FileOutputStream
@@ -68,6 +69,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.statusBarColor = Color.WHITE
+        window.navigationBarColor = Color.WHITE
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         darkTheme = getSharedPreferences("snapshots", MODE_PRIVATE).getString("theme", "light") == "dark"
         buildInterface()
@@ -128,7 +132,7 @@ class MainActivity : Activity() {
             setTextColor(primaryText())
             setHintTextColor(secondaryText())
             setPadding(14, 0, 12, 0)
-            setBackgroundColor(surfaceColor())
+            background = roundedSurface(surfaceColor(), 14, if (darkTheme) 0xFF444444.toInt() else 0xFFE7E0D2.toInt())
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
             setOnEditorActionListener { _, action, _ ->
@@ -158,7 +162,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
             setPadding(3, 3, 3, 3)
-            setBackgroundColor(surfaceColor())
+            background = roundedSurface(surfaceColor(), 16, if (darkTheme) 0xFF3B3B3B.toInt() else 0xFFE9E2D4.toInt())
         }
         val modeButtons = mutableListOf<Button>()
         fun modeButton(label: String, mode: String): Button {
@@ -173,7 +177,7 @@ class MainActivity : Activity() {
                     applyDisplayMode(true)
                     modeButtons.forEach { button ->
                         val selected = button.tag == displayMode
-                        button.setBackgroundColor(if (selected) goldColor() else surfaceColor())
+                        button.background = roundedSurface(if (selected) goldColor() else surfaceColor(), 12, if (selected) goldColor() else surfaceColor())
                         button.setTextColor(if (selected) Color.BLACK else primaryText())
                     }
                 }
@@ -191,7 +195,7 @@ class MainActivity : Activity() {
         toolbar.addView(modeRow)
         modeButtons.forEach { button ->
             val selected = button.tag == displayMode
-            button.setBackgroundColor(if (selected) goldColor() else surfaceColor())
+            button.background = roundedSurface(if (selected) goldColor() else surfaceColor(), 12, if (selected) goldColor() else surfaceColor())
             button.setTextColor(if (selected) Color.BLACK else primaryText())
         }
 
@@ -595,9 +599,29 @@ class MainActivity : Activity() {
         text = value; textSize = size; setTextColor(primaryText()); if (bold) typeface = android.graphics.Typeface.DEFAULT_BOLD
         setPadding(0, 6, 0, 6)
     }
+    private fun roundedSurface(fill: Int, radiusDp: Int, stroke: Int = fill): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radiusDp * resources.displayMetrics.density
+            setColor(fill)
+            setStroke((1 * resources.displayMetrics.density).toInt().coerceAtLeast(1), stroke)
+        }
+
     private fun appButton(label: String, primary: Boolean = false, action: () -> Unit) = Button(this).apply {
-        text = label; isAllCaps = false; setTextColor(if (primary && !darkTheme) Color.WHITE else primaryText())
-        setBackgroundColor(if (primary) if (darkTheme) goldColor() else Color.BLACK else surfaceColor())
+        text = label
+        isAllCaps = false
+        textSize = 14f
+        letterSpacing = 0.015f
+        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        setTextColor(if (primary) Color.BLACK else primaryText())
+        background = roundedSurface(
+            if (primary) goldColor() else surfaceColor(),
+            14,
+            if (primary) goldColor() else if (darkTheme) 0xFF414141.toInt() else 0xFFE4DCCB.toInt()
+        )
+        elevation = 2f * resources.displayMetrics.density
+        minHeight = 48
+        setPadding(16, 8, 16, 8)
         setOnClickListener { action() }
     }
     private fun showHome() {
