@@ -294,7 +294,7 @@ async function runRecording(){
     context=canvas.getContext('2d',{alpha:false});
     if(!context||!canvas.captureStream||!window.MediaRecorder)throw new Error('Neither WebCodecs nor MediaRecorder is available for this browser.');
     context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);
-    stream=canvas.captureStream(30);
+    stream=canvas.captureStream(100);
     const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(type=>MediaRecorder.isTypeSupported(type));
     if(!mime)throw new Error('This browser does not support WebM video encoding.');
     outputMime=mime;
