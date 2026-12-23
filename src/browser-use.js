@@ -272,9 +272,9 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
     // Browser preparation is complete. Wait until the client has initialized its encoder and output target.
     await onPrepared();
 
-    const effectiveScale = Math.min(scale, 1600 / width, 1200 / height);
+    const effectiveScale = Math.min(scale, 1920 / width, 1440 / height);
     await connection.send("Page.startScreencast", {
-      format: "jpeg", quality: 60,
+      format: "jpeg", quality: 85,
       maxWidth: Math.max(320, Math.floor(width * effectiveScale)),
       maxHeight: Math.max(320, Math.floor(height * effectiveScale)),
       everyNthFrame: 1,
@@ -296,16 +296,15 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
           html.style.setProperty("scroll-behavior","auto","important");
           body?.style.setProperty("scroll-behavior","auto","important");
           const stepPx=0.1, incrementsPerSecond=${scrollSpeed};
-          const startedAt=performance.now(); let lastFrameAt=startedAt,accumulator=0,stableBottomFrames=0,timedOut=false;
+          const startedAt=performance.now(); let totalIncrements=0,stableBottomFrames=0,timedOut=false;
           try {
             while(stableBottomFrames<30) {
               if(performance.now()-startedAt>600000){timedOut=true;break;}
               await new Promise(resolve=>requestAnimationFrame(resolve));
               const now=performance.now();
-              accumulator+=(now-lastFrameAt)*incrementsPerSecond/1000; lastFrameAt=now;
-              const increments=Math.floor(accumulator);
+              const dueIncrements=Math.floor((now-startedAt)*incrementsPerSecond/1000);
+              const increments=Math.max(0,dueIncrements-totalIncrements);
               if(increments>0){
-                accumulator-=increments;
                 let top=getTop();
                 for(let n=0;n<increments;n++){
                   const max=Math.max(0,el.scrollHeight-el.clientHeight);
@@ -313,6 +312,7 @@ export async function streamBrowserUseRecording(env, sessionId, targetId, width,
                   top=Math.min(max,top+stepPx);
                   setTop(top);
                 }
+                totalIncrements=dueIncrements;
               }
               const currentMax=Math.max(0,el.scrollHeight-el.clientHeight);
               if(getTop()>=currentMax-0.05)stableBottomFrames++;else stableBottomFrames=0;
