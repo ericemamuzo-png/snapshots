@@ -24,7 +24,7 @@ internal class DebugBridgeApplication : Application(), Application.ActivityLifec
         super.onCreate()
         registerActivityLifecycleCallbacks(this)
         session = DebugBridgeSession(
-            DebugCommandRouter(DebugMainActivityHandler({ currentMainActivity() }, { file -> session.uploadArtifact(file) })),
+            DebugCommandRouter(DebugMainActivityHandler(activityProvider = { currentMainActivity() }, artifactUploader = { file -> session.uploadArtifact(file) })),
             this
         )
     }
