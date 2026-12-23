@@ -97,8 +97,10 @@ input:focus,select:focus{outline:2px solid #aaa;outline-offset:1px}
 <div class="recording-controls">
 <label for="recordDuration">Screen recording duration</label>
 <select id="recordDuration"><option value="5">5 seconds</option><option value="10" selected>10 seconds</option><option value="15">15 seconds</option><option value="20">20 seconds</option></select>
+<label for="scrollSpeed" style="display:block;margin-top:12px">Automatic scrolling speed</label>
+<select id="scrollSpeed"><option value="30">Slow</option><option value="60" selected>Normal</option><option value="90">Fast</option><option value="120">Very fast</option></select>
 <div class="options" style="margin:12px 0 8px"><label><input id="autoScroll" type="checkbox" checked> Allow automatic scrolling</label></div>
-<div class="small" style="margin-top:4px">When enabled, the page scrolls down in small steps until it reaches the bottom. The duration setting applies only when automatic scrolling is off.</div>
+<div class="small" style="margin-top:4px">Scroll distance stays fixed at 2 pixels per step. Speed changes how frequently those small steps repeat. Recording duration applies only when automatic scrolling is off.</div>
 <button type="button" class="secondary" id="recordBtn" style="width:100%;height:46px;margin-top:12px;font-weight:600">Record screen</button>
 <div class="status" id="recordStatus" role="status"></div>
 <div class="video-preview" id="videoPreview" style="display:none"><strong>Recording ready</strong><div id="videoMeta" class="small"></div><video id="recordedVideo" controls playsinline></video><div class="video-actions"><a id="videoDownload" class="secondary" download="website-recording.webm">Save WebM</a><button type="button" id="convertBtn" class="secondary">Prepare Android-compatible MP4</button></div><div class="small" id="convertStatus"></div></div>
@@ -245,9 +247,9 @@ async function runRecording(){
  btn.disabled=true;btn.textContent='Recording…';$('recordStatus').textContent=activeBrowserSession?(autoScroll?'Recording with buffered frames and incremental scrolling…':'Recording the current visible screen…'):'Opening the website and recording…';$('videoPreview').style.display='none';
  let ws,canvas,context,stream,recorder,encoderOutput,videoSource,mediaLibrary;
  try{
-  const width=Number($('width').value),height=Number($('height').value),scale=Number($('scale').value),duration=Number($('recordDuration').value);
+  const width=Number($('width').value),height=Number($('height').value),scale=Number($('scale').value),duration=Number($('recordDuration').value),scrollSpeed=Number($('scrollSpeed').value);
   const endpoint=new URL('/api/record-stream',location.href);endpoint.protocol=location.protocol==='https:'?'wss:':'ws:';
-  for(const [key,value] of Object.entries({width,height,scale,duration,autoScroll:autoScroll?'1':'0',url:$('url').value,...(activeBrowserSession||{})}))if(value!==undefined)endpoint.searchParams.set(key,String(value));
+  for(const [key,value] of Object.entries({width,height,scale,duration,scrollSpeed,autoScroll:autoScroll?'1':'0',url:$('url').value,...(activeBrowserSession||{})}))if(value!==undefined)endpoint.searchParams.set(key,String(value));
   const effectiveScale=Math.min(scale,1600/width,1200/height);
   const outputWidth=Math.max(320,Math.floor(width*effectiveScale)),outputHeight=Math.max(320,Math.floor(height*effectiveScale));
   let encoderMode='mediabunny',outputMime='video/mp4',fallbackChunks=[],fallbackStopPromise=null;
@@ -533,8 +535,8 @@ export default {
     if (url.pathname === "/api/record-stream" && request.headers.get("Upgrade") === "websocket") {
       if (!await hasSession(request, dashboardPassword)) return json({ error: "Unauthorized" }, 401);
       const width=Number(url.searchParams.get("width")),height=Number(url.searchParams.get("height")),scale=Number(url.searchParams.get("scale"));
-      const duration=Number(url.searchParams.get("duration")),autoScroll=url.searchParams.get("autoScroll")==="1";
-      if(!Number.isInteger(width)||width<320||width>2560||!Number.isInteger(height)||height<320||height>4000||![1,2,3].includes(scale)||![5,10,15,20].includes(duration)) return json({error:"Invalid recording settings."},400);
+      const duration=Number(url.searchParams.get("duration")),scrollSpeed=Number(url.searchParams.get("scrollSpeed")),autoScroll=url.searchParams.get("autoScroll")==="1";
+      if(!Number.isInteger(width)||width<320||width>2560||!Number.isInteger(height)||height<320||height>4000||![1,2,3].includes(scale)||![5,10,15,20].includes(duration)||![30,60,90,120].includes(scrollSpeed)) return json({error:"Invalid recording settings."},400);
       let sessionId=url.searchParams.get("sessionId"),targetId=url.searchParams.get("targetId"),owned=false;
       try {
         if(!sessionId||!targetId) {
@@ -563,7 +565,7 @@ export default {
         safeSend({type:"ready"});
         const task=(async()=>{
           try {
-            await streamBrowserUseRecording(env,sessionId,targetId,width,height,scale,duration,autoScroll,sendFrame);
+            await streamBrowserUseRecording(env,sessionId,targetId,width,height,scale,duration,autoScroll,scrollSpeed,sendFrame);
             safeSend({type:"done"});
           } catch(error) {
             safeSend({type:"error",message:String(error?.message||error).slice(0,400)});
