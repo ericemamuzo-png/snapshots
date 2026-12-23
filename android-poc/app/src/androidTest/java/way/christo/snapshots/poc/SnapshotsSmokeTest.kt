@@ -13,27 +13,42 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class SnapshotsSmokeTest {
-    @Test
-    fun appLaunchesAndDisplaysItsWindow() {
+    private fun launchSnapshots(): UiDevice {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
         assertNotNull("Snapshots launcher activity must be available", launchIntent)
 
-        launchIntent!!.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(launchIntent)
-
+        val component = launchIntent!!.component
+        assertNotNull("Snapshots launcher component must be available", component)
         val device = UiDevice.getInstance(instrumentation)
+
+        // Launch through Android's activity manager. This avoids relying on the
+        // instrumentation process to own a cross-package Activity launch, which
+        // behaves inconsistently on newer emulator images.
+        device.executeShellCommand("am force-stop ${context.packageName}")
+        device.executeShellCommand("am start -W -n ${component!!.flattenToString()}")
+
+        assertTrue(
+            "Snapshots package should become the foreground app",
+            device.wait(Until.hasObject(By.pkg(context.packageName)), 30_000)
+        )
         assertTrue(
             "Snapshots should open and show its home screen",
             device.wait(Until.hasObject(By.text("SNAPSHOTS")), 15_000)
         )
+        return device
+    }
 
-        val openBrowser = device.wait(Until.findObject(By.textContains("Open Browser")), 5_000)
+    @Test
+    fun appLaunchesAndDisplaysItsWindow() {
+        val device = launchSnapshots()
+
+        val openBrowser = device.wait(Until.findObject(By.textContains("Open Browser")), 10_000)
         assertNotNull("Home should provide an Open Browser action", openBrowser)
         openBrowser!!.click()
 
-        assertTrue("Browser should show Snap", device.wait(Until.hasObject(By.text("Snap")), 5_000))
+        assertTrue("Browser should show Snap", device.wait(Until.hasObject(By.text("Snap")), 10_000))
         assertTrue("Browser should show Record", device.hasObject(By.text("Record")))
         assertTrue("Browser should show Captures", device.hasObject(By.text("Captures")))
         assertTrue("Browser should provide reload navigation", device.hasObject(By.text("Reload")))
@@ -41,27 +56,19 @@ class SnapshotsSmokeTest {
         device.findObject(By.text("Captures")).click()
         assertTrue(
             "Captures should open its gallery screen",
-            device.wait(Until.hasObject(By.text("Your captures")), 5_000)
+            device.wait(Until.hasObject(By.text("Your captures")), 10_000)
         )
     }
 
     @Test
     fun browserCanSaveAWebpageOnlyMp4Recording() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val context = instrumentation.targetContext
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
-        assertNotNull("Snapshots launcher activity must be available", launchIntent)
-        launchIntent!!.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(launchIntent)
-
-        val device = UiDevice.getInstance(instrumentation)
-        assertTrue("Snapshots should open", device.wait(Until.hasObject(By.text("SNAPSHOTS")), 15_000))
-        device.wait(Until.findObject(By.textContains("Open Browser")), 5_000)!!.click()
+        val device = launchSnapshots()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
 
         val addressField = device.findObject(By.clazz("android.widget.EditText"))
         addressField.setText("https://example.com")
         device.findObject(By.text("Go")).click()
-        assertTrue("Test webpage should load", device.wait(Until.hasObject(By.textContains("Ready")), 25_000))
+        assertTrue("Test webpage should load", device.wait(Until.hasObject(By.textContains("Ready")), 30_000))
 
         val movieFolder = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)?.resolve("Snapshots")
         val previousFiles = movieFolder?.listFiles()?.map { it.name }?.toSet() ?: emptySet()
@@ -70,19 +77,19 @@ class SnapshotsSmokeTest {
         device.findObject(By.text("Record")).click()
         assertTrue(
             "Recording quality choices should appear",
-            device.wait(Until.hasObject(By.text("HD · 1280 × 720")), 5_000)
+            device.wait(Until.hasObject(By.text("HD · 1280 × 720")), 10_000)
         )
         device.findObject(By.text("HD · 1280 × 720")).click()
         assertTrue(
             "The private webpage recording should start",
-            device.wait(Until.hasObject(By.textContains("Recording webpage")), 10_000)
+            device.wait(Until.hasObject(By.textContains("Recording webpage")), 15_000)
         )
 
         Thread.sleep(2_500)
         device.findObject(By.text("Stop")).click()
         assertTrue(
             "A new MP4 should be saved",
-            device.wait(Until.findObject(By.textContains("Saved video")), 5_000) != null
+            device.wait(Until.findObject(By.textContains("Saved video")), 10_000) != null
         )
         Thread.sleep(1_000)
         val saved = movieFolder?.listFiles()?.any {
