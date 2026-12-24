@@ -819,6 +819,65 @@ class SnapshotsSmokeTest {
     }
 
     @Test
+    fun fullHdWebpageRecordingUses1920By1080Output() {
+        val device = launchSnapshots()
+        openBrowser(device)
+        FixtureServer().use { server ->
+            loadFixture(device, server.url("/recording"))
+            clickText(device, "Record")
+            clickText(device, "Full HD · 1920 × 1080")
+
+            val capture = privateField("recordingWebView") as? android.webkit.WebView
+                ?: throw AssertionError("Full HD recording WebView must be created")
+            val ready = AtomicReference<String>("false")
+            val latch = CountDownLatch(1)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                capture.evaluateJavascript(
+                    "document.getElementById('recording-proof') && document.body.innerText.includes('SNAPSHOTS_RECORDING_PROOF')"
+                ) {
+                    ready.set((it ?: "false").trim('"'))
+                    latch.countDown()
+                }
+            }
+            assertTrue("Full HD recording must load the webpage",
+                latch.await(15, TimeUnit.SECONDS) && ready.get() == "true")
+            Thread.sleep(4_000)
+
+            val output = privateField("recordingFile") as File
+            clickText(device, "Stop")
+            assertTrue("Full HD recording must save a valid MP4", output.exists() && output.length() > 1_024L)
+
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(output.absolutePath)
+                val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+                val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+                val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                assertEquals("Full HD recording width must be 1920", 1920, width)
+                assertEquals("Full HD recording height must be 1080", 1080, height)
+                assertTrue("Full HD recording should contain usable video; duration=$duration ms",
+                    duration >= 1_500L)
+                val frame = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                    ?: throw AssertionError("Full HD MP4 must contain a decodable frame")
+                try {
+                    val pixel = frame.getPixel(frame.width / 4, frame.height / 4)
+                    assertTrue(
+                        "Full HD video frame should show webpage content; pixel=#${Integer.toHexString(pixel)}",
+                        android.graphics.Color.red(pixel) > 190 &&
+                            android.graphics.Color.blue(pixel) > 190 &&
+                            android.graphics.Color.green(pixel) < 100
+                    )
+                } finally {
+                    frame.recycle()
+                }
+            } finally {
+                retriever.release()
+            }
+            output.delete()
+        }
+    }
+
+    @Test
     fun webpageRecordingProducesDecodableMp4WithWebsitePixelsOnly() {
         val device = launchSnapshots()
         openBrowser(device)
