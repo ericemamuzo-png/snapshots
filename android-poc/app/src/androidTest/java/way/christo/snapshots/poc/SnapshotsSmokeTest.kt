@@ -769,7 +769,11 @@ class SnapshotsSmokeTest {
 
             val mainSurface = device.findObject(By.clazz("android.webkit.WebView"))
                 ?: throw AssertionError("Main browser WebView must be visible")
-            assertTrue("Main webpage should accept a scroll gesture", mainSurface.swipeUp(20))
+            val bounds = mainSurface.visibleBounds
+            assertTrue(
+                "Main webpage should accept a scroll gesture",
+                device.swipe(bounds.centerX(), bounds.bottom - 40, bounds.centerX(), bounds.top + 40, 20)
+            )
 
             val scrollDeadline = System.currentTimeMillis() + 10_000
             var mainScrollY = 0
