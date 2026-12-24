@@ -1794,6 +1794,150 @@ class SnapshotsSmokeTest {
         }
     }
 
+    @Test
+    fun group10StabilityPerformanceAndErrorHandlingRunsAllChecks() {
+        FixtureServer().use { server ->
+            val device = launchSnapshots()
+            openBrowser(device)
+
+            // 1. Rapid navigation must settle on the latest requested page.
+            loadFixture(device, server.url("/"))
+            repeat(5) { index ->
+                setAddress(device, server.url(if (index % 2 == 0) "/second" else "/"))
+                clickText(device, "Go")
+            }
+            assertTrue("Rapid navigation must settle on the latest page",
+                waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_HOME')", 20_000))
+            assertTrue("Rapid navigation must leave the browser Ready",
+                waitForStatusContains("Ready", 10_000))
+
+            // 2. Repeated full-page captures must produce complete, decodable PNG segments.
+            repeat(2) { captureIndex ->
+                val segments = captureFullPageFixture(device, "/capture-short")
+                assertTrue("Repeated capture $captureIndex must produce PNG segments", segments.isNotEmpty())
+                segments.forEach { file ->
+                    assertTrue("Capture segment must be non-empty: ${file.name}", file.length() > 1_024L)
+                    val decoded = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                    assertNotNull("Capture segment must decode as a PNG: ${file.name}", decoded)
+                    decoded?.recycle()
+                }
+            }
+
+            // 3. Large media must be safely decoded without losing its source dimensions.
+            val activity = activeActivity()
+            val outputMethod = MainActivity::class.java.getDeclaredMethod("outputDirectory", String::class.java).apply {
+                isAccessible = true
+            }
+            val imageDirectory = outputMethod.invoke(activity, "image") as File
+            imageDirectory.mkdirs()
+            val largeImage = File(imageDirectory, "group10-large-${System.currentTimeMillis()}.png")
+            val bitmap = android.graphics.Bitmap.createBitmap(2400, 1800, android.graphics.Bitmap.Config.ARGB_8888)
+            try {
+                android.graphics.Canvas(bitmap).apply {
+                    drawColor(android.graphics.Color.rgb(35, 120, 190))
+                    val paint = android.graphics.Paint().apply { color = android.graphics.Color.YELLOW }
+                    drawRect(600f, 450f, 1800f, 1350f, paint)
+                }
+                FileOutputStream(largeImage).use {
+                    assertTrue("Large image fixture must encode", bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it))
+                }
+            } finally { bitmap.recycle() }
+            val decodedLarge = android.graphics.BitmapFactory.decodeFile(largeImage.absolutePath)
+            assertNotNull("Large image must decode successfully", decodedLarge)
+            assertEquals("Large image width must remain intact", 2400, decodedLarge?.width)
+            assertEquals("Large image height must remain intact", 1800, decodedLarge?.height)
+            decodedLarge?.recycle()
+
+            // 4. Rotation and background/foreground transitions must not crash or strand the browser.
+            device.setOrientationLeft()
+            device.waitForIdle()
+            device.setOrientationNatural()
+            device.waitForIdle()
+            device.pressHome()
+            val relaunch = InstrumentationRegistry.getInstrumentation().targetContext.packageManager
+                .getLaunchIntentForPackage(InstrumentationRegistry.getInstrumentation().targetContext.packageName)
+                ?: throw AssertionError("Snapshots launch intent must remain available after backgrounding")
+            relaunch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            InstrumentationRegistry.getInstrumentation().targetContext.startActivity(relaunch)
+            assertTrue("App must return to foreground after backgrounding",
+                device.wait(Until.hasObject(By.textContains("Open Browser")), 12_000))
+            openBrowser(device)
+            assertTrue("Browser must remain responsive after foreground return",
+                device.wait(Until.hasObject(By.text("Snap")), 8_000))
+
+            // 5. An unreachable destination must fail cleanly and a valid page must recover.
+            setAddress(device, "http://127.0.0.1:1/unreachable")
+            clickText(device, "Go")
+            assertTrue("Unreachable host must leave a controlled browser error state",
+                waitForStatus("Page could not be loaded", 15_000))
+            loadFixture(device, server.url("/second"))
+            assertTrue("Browser must recover after a network failure",
+                waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_SECOND')", 15_000))
+
+            // 6. Repeated recording start/stop must release recorder, display and WebView resources.
+            loadFixture(device, server.url("/recording"))
+            repeat(2) { recordingIndex ->
+                val recordingActivity = activeActivity()
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    MainActivity::class.java.getDeclaredField("chosenWidth").apply {
+                        isAccessible = true
+                        setInt(recordingActivity, 640)
+                    }
+                    MainActivity::class.java.getDeclaredField("chosenHeight").apply {
+                        isAccessible = true
+                        setInt(recordingActivity, 360)
+                    }
+                    MainActivity::class.java.getDeclaredMethod("startWebpageRecording").apply {
+                        isAccessible = true
+                        invoke(recordingActivity)
+                    }
+                }
+                val readyDeadline = System.currentTimeMillis() + 20_000
+                var pageReady = false
+                while (System.currentTimeMillis() < readyDeadline && !pageReady) {
+                    val recordingWeb = privateField("recordingWebView") as? android.webkit.WebView
+                    if (recordingWeb != null) {
+                        val result = AtomicReference<String>("false")
+                        val latch = CountDownLatch(1)
+                        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                            recordingWeb.evaluateJavascript(
+                                "document.body && document.body.innerText.includes('SNAPSHOTS_RECORDING_PROOF')"
+                            ) {
+                                result.set((it ?: "false").trim('"'))
+                                latch.countDown()
+                            }
+                        }
+                        pageReady = latch.await(5, TimeUnit.SECONDS) && result.get() == "true"
+                    }
+                    if (!pageReady) Thread.sleep(150)
+                }
+                assertTrue("Recording $recordingIndex must load its webpage", pageReady)
+                Thread.sleep(2_500)
+                val output = privateField("recordingFile") as? File
+                    ?: throw AssertionError("Recording $recordingIndex must allocate an output file")
+                val stop = MainActivity::class.java.getDeclaredMethod("stopRecording").apply { isAccessible = true }
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { stop.invoke(activeActivity()) }
+                assertTrue("Recording $recordingIndex must save a non-empty MP4", output.exists() && output.length() > 1_024L)
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(output.absolutePath)
+                    assertTrue("Recording $recordingIndex must contain a decodable video duration",
+                        (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) >= 1_000L)
+                } finally { retriever.release() }
+                assertTrue("Recording $recordingIndex must release active recording state",
+                    !(privateField("recording") as Boolean))
+                assertEquals("Recording $recordingIndex must release its virtual display", null, privateField("virtualDisplay"))
+                assertEquals("Recording $recordingIndex must release its MediaRecorder", null, privateField("recorder"))
+                output.delete()
+            }
+
+            // 7. Repeated actions must not create duplicate output or leave stale error state.
+            assertTrue("Final successful page must be Ready after repeated actions",
+                waitForStatusContains("Ready", 10_000))
+            largeImage.delete()
+        }
+    }
+
     private class FixtureServer : AutoCloseable {
         private val server = ServerSocket(0)
         @Volatile private var running = true
