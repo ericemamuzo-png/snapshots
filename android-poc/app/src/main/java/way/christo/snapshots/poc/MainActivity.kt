@@ -76,6 +76,8 @@ class MainActivity : Activity() {
     private var mobileUserAgent = ""
     private var mainFrameLoadFailed = false
     private var failedMainFrameUrl: String? = null
+    // Retain the active viewer surface for lifecycle cleanup and gesture verification.
+    private var activeImageViewer: ZoomableCaptureImage? = null
     private var requestedMainFrameUrl: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -578,12 +580,14 @@ class MainActivity : Activity() {
             setImageBitmap(BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample }))
             contentDescription = file.name
         }
+        activeImageViewer = image
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(image, FrameLayout.LayoutParams(-1, -1))
         }
         val dialog = AlertDialog.Builder(this).setTitle(file.name).setView(root)
             .setPositiveButton("Close", null).create()
+        dialog.setOnDismissListener { activeImageViewer = null }
         dialog.show()
         dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * 0.82f).toInt())
     }
@@ -632,7 +636,8 @@ class MainActivity : Activity() {
                 MotionEvent.ACTION_DOWN -> { lastX = event.x; lastY = event.y }
                 MotionEvent.ACTION_MOVE -> if (!scaleDetector.isInProgress && scaleFactor > 1f) {
                     matrixValue.postTranslate(event.x - lastX, event.y - lastY)
-                    this.imageMatrix = imageMatrix
+                    // A fresh Matrix instance forces ImageView to invalidate and redraw the pan.
+                    this.imageMatrix = Matrix(matrixValue)
                     lastX = event.x; lastY = event.y
                 }
             }
