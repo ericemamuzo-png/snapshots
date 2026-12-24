@@ -317,16 +317,18 @@ class SnapshotsSmokeTest {
             assertNotNull("Webpage surface should be present", web)
             val bounds = web.visibleBounds
             device.waitForIdle()
+            val startY = bounds.top + (bounds.height() * 0.90f).toInt()
+            val endY = bounds.top + (bounds.height() * 0.10f).toInt()
             var reachedBottom = false
-            for (attempt in 0 until 40) {
-                device.swipe(bounds.centerX(), bounds.bottom - 90, bounds.centerX(), bounds.top + 90, 25)
+            for (attempt in 0 until 24) {
+                device.swipe(bounds.centerX(), startY, bounds.centerX(), endY, 18)
                 Thread.sleep(180)
                 if (pageJs("window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 12") == "true") {
                     reachedBottom = true
                     break
                 }
             }
-            assertTrue("Repeated webpage swipes should reach the real document bottom; scrollY=${pageJs("window.scrollY")}, height=${pageJs("document.documentElement.scrollHeight")}, viewport=${pageJs("window.innerHeight")}",
+            assertTrue("Repeated webpage swipes should reach the real document bottom; WebView bounds=${bounds.width()}x${bounds.height()}, scrollY=${pageJs("window.scrollY")}, height=${pageJs("document.documentElement.scrollHeight")}, viewport=${pageJs("window.innerHeight")}",
                 reachedBottom)
         }
     }
