@@ -1412,6 +1412,97 @@ class SnapshotsSmokeTest {
     }
 
     @Test
+    fun group9StoragePermissionsAndDataIntegrityRunsAllChecks() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val device = launchSnapshots()
+        val activity = activeActivity()
+        val outputMethod = MainActivity::class.java.getDeclaredMethod("outputDirectory", String::class.java).apply {
+            isAccessible = true
+        }
+        val imageDirectory = outputMethod.invoke(activity, "image") as File
+        val videoDirectory = outputMethod.invoke(activity, "video") as File
+
+        // 1–3. App-scoped image and video directories are created separately.
+        assertTrue("Image output directory should be created", imageDirectory.exists() && imageDirectory.isDirectory)
+        assertTrue("Image captures should use Pictures/Snapshots",
+            imageDirectory.absolutePath.contains("/Pictures/Snapshots"))
+        assertTrue("Video captures should use Movies/Snapshots",
+            videoDirectory.absolutePath.contains("/Movies/Snapshots"))
+        assertTrue("Image and video output directories must be distinct",
+            imageDirectory.canonicalPath != videoDirectory.canonicalPath)
+
+        // 4–5. App-specific storage does not require broad legacy storage permission,
+        // including on Android 9.
+        val packageInfo = activity.packageManager.getPackageInfo(
+            activity.packageName, android.content.pm.PackageManager.GET_PERMISSIONS
+        )
+        val requested = packageInfo.requestedPermissions?.toList() ?: emptyList()
+        assertTrue("App must not request broad WRITE_EXTERNAL_STORAGE permission",
+            !requested.contains(android.Manifest.permission.WRITE_EXTERNAL_STORAGE))
+        assertTrue("Legacy storage permission must not be required",
+            activity.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED)
+
+        // 6–7. Exercise the real save routine and verify filename, extension and PNG bytes.
+        val bitmap = android.graphics.Bitmap.createBitmap(64, 40, android.graphics.Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(android.graphics.Color.rgb(35, 120, 190))
+        val save = MainActivity::class.java.getDeclaredMethod(
+            "saveBitmap", android.graphics.Bitmap::class.java
+        ).apply { isAccessible = true }
+        instrumentation.runOnMainSync { save.invoke(activity, bitmap) }
+        val saved = imageDirectory.listFiles()
+            ?.filter { it.isFile && it.extension == "png" }
+            ?.maxByOrNull { it.lastModified() }
+        assertNotNull("Saving a snapshot should create a PNG file", saved)
+        assertTrue("Saved PNG should use the Snapshots timestamp naming convention",
+            saved!!.name.matches(Regex("snapshots-\\d{8}-\\d{6}\\.png")))
+        val decoded = android.graphics.BitmapFactory.decodeFile(saved.absolutePath)
+        assertNotNull("Saved PNG should decode successfully", decoded)
+        assertTrue("Saved PNG should preserve expected dimensions", decoded!!.width == 64 && decoded.height == 40)
+        decoded.recycle()
+
+        // 8. Interrupted temporary output must not appear as a completed capture.
+        val interrupted = File(imageDirectory, "snapshots-interrupted.png.tmp")
+        interrupted.writeBytes(byteArrayOf(1, 2, 3, 4))
+        val second = File(imageDirectory, "snapshots-integrity-second.png")
+        val secondBitmap = android.graphics.Bitmap.createBitmap(24, 24, android.graphics.Bitmap.Config.ARGB_8888)
+        FileOutputStream(second).use {
+            assertTrue("PNG encoder should accept the integrity fixture",
+                secondBitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+        }
+        secondBitmap.recycle()
+
+        // 9. Gallery discovers only completed PNG/MP4 files.
+        openBrowser(device)
+        clickText(device, "Captures")
+        assertTrue("Gallery should list both completed PNG captures",
+            device.wait(Until.hasObject(By.text("2 saved items")), 8_000))
+
+        // 10. Completed captures must persist after app relaunch.
+        device.pressHome()
+        val relaunched = launchSnapshots()
+        openBrowser(relaunched)
+        clickText(relaunched, "Captures")
+        assertTrue("Saved captures should persist after app restart",
+            relaunched.wait(Until.hasObject(By.text("2 saved items")), 8_000))
+
+        // 11–13. Deleting one file must remove only that entry; a missing file stays absent.
+        assertTrue("First capture should be deletable from app-scoped storage", saved.delete())
+        clickText(relaunched, "← Back")
+        clickText(relaunched, "Captures")
+        assertTrue("Deleting one capture must preserve the other saved item",
+            relaunched.wait(Until.hasObject(By.text("1 saved items")), 8_000))
+        assertTrue("Deleted capture must remain absent from storage", !saved.exists())
+        assertTrue("Remaining capture must still exist", second.exists() && second.length() > 100L)
+
+        // 14. Cleanup all temporary fixtures.
+        interrupted.delete()
+        second.delete()
+        assertTrue("Test fixtures should be removed cleanly",
+            !interrupted.exists() && !second.exists())
+    }
+
+    @Test
     fun group8VideoViewerRunsAllFifteenChecks() {
         val device = launchSnapshots()
         openBrowser(device)
