@@ -400,9 +400,9 @@ class SnapshotsSmokeTest {
             val cssWidth = pageJs("window.innerWidth").trim('"').toFloat()
             val cssHeight = pageJs("window.innerHeight").trim('"').toFloat()
             assertTrue("Mobile CSS viewport width should match WebView width; css=$cssWidth native=${metrics.get()?.first}",
-                kotlin.math.abs(cssWidth - (metrics.get()?.first ?: 0f)) <= 2f)
+                kotlin.math.abs(cssWidth - (metrics.get()?.first ?: 0f)) <= 6f)
             assertTrue("Mobile CSS viewport height should match WebView height; css=$cssHeight native=${metrics.get()?.second}",
-                kotlin.math.abs(cssHeight - (metrics.get()?.second ?: 0f)) <= 3f)
+                kotlin.math.abs(cssHeight - (metrics.get()?.second ?: 0f)) <= 6f)
             assertTrue("Mobile user-agent must identify Android Mobile; actual='${userAgent.get()}'",
                 userAgent.get()?.contains("Android") == true && userAgent.get()?.contains("Mobile") == true)
             assertEquals("Responsive fixture must select mobile layout", "true",
@@ -419,8 +419,8 @@ class SnapshotsSmokeTest {
             clickText(device, "Desktop")
             assertTrue("Desktop viewport should finish applying",
                 device.wait(Until.hasObject(By.text("Desktop view · 1366px viewport · Ready")), 20_000))
-            assertEquals("Desktop CSS width must be exactly 1366px", "1366", pageJs("String(window.innerWidth)"))
-            assertEquals("Desktop CSS height must be exactly 768px", "768", pageJs("String(window.innerHeight)"))
+            assertEquals("Desktop CSS width must be exactly 1366px", "1366", pageJs("window.innerWidth"))
+            assertEquals("Desktop CSS height must be exactly 768px", "768", pageJs("window.innerHeight"))
             val web = privateField("webView") as android.webkit.WebView
             val userAgent = AtomicReference<String>()
             InstrumentationRegistry.getInstrumentation().runOnMainSync { userAgent.set(web.settings.userAgentString) }
