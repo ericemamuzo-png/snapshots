@@ -420,7 +420,7 @@ class MainActivity : Activity() {
                         head.appendChild(meta);
                     }
                     meta.setAttribute('content',
-                        'width=1366, initial-scale=1.0, minimum-scale=0.25, maximum-scale=5.0, user-scalable=yes');
+                        'width=1366,height=768, initial-scale=1.0, minimum-scale=0.25, maximum-scale=5.0, user-scalable=yes');
                 }
                 return true;
             })();
@@ -970,7 +970,9 @@ class MainActivity : Activity() {
             val displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
             val cssViewportWidth = if (displayMode == "Desktop") 1366 else
                 (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt().coerceAtLeast(320)
-            val recordingDensityDpi = (chosenWidth * 160f / cssViewportWidth + 0.5f).toInt().coerceIn(72, 640)
+            // Round density downward so the virtual display has at least the requested
+            // CSS width; the explicit desktop viewport meta then fixes it at 1366×768.
+            val recordingDensityDpi = (chosenWidth * 160f / cssViewportWidth).toInt().coerceIn(72, 640)
             virtualDisplay = displayManager.createVirtualDisplay(
                 "Snapshots-Webpage-Recording",
                 chosenWidth,
