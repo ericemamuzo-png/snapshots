@@ -1063,7 +1063,7 @@ class MainActivity : Activity() {
             mediaRecorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
             mediaRecorder.setVideoSize(chosenWidth, chosenHeight)
             mediaRecorder.setVideoFrameRate(30)
-            mediaRecorder.setVideoEncodingBitRate(if (chosenWidth >= 1920) 10_000_000 else 6_000_000)
+            // Keep the H.264 workload sustainable on mid-range devices and API 33 emulators while preserving HD/Full HD output.\n            mediaRecorder.setVideoEncodingBitRate(if (chosenWidth >= 1920) 8_000_000 else 4_000_000)
             mediaRecorder.prepare()
 
             val displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
