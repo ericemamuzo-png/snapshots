@@ -382,6 +382,142 @@ class SnapshotsSmokeTest {
         }
     }
 
+
+    @Test
+    fun mobileViewportUsesActualDeviceCssDimensionsAndMobileUserAgent() {
+        FixtureServer().use { server ->
+            val device = launchSnapshots()
+            openBrowser(device)
+            loadFixture(device, server.url("/responsive"))
+            val web = privateField("webView") as android.webkit.WebView
+            val metrics = AtomicReference<Pair<Float, Float>>()
+            val userAgent = AtomicReference<String>()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val density = web.resources.displayMetrics.density
+                metrics.set(Pair(web.width / density, web.height / density))
+                userAgent.set(web.settings.userAgentString)
+            }
+            val cssWidth = pageJs("window.innerWidth").trim('"').toFloat()
+            val cssHeight = pageJs("window.innerHeight").trim('"').toFloat()
+            assertTrue("Mobile CSS viewport width should match WebView width; css=$cssWidth native=${metrics.get()?.first}",
+                kotlin.math.abs(cssWidth - (metrics.get()?.first ?: 0f)) <= 2f)
+            assertTrue("Mobile CSS viewport height should match WebView height; css=$cssHeight native=${metrics.get()?.second}",
+                kotlin.math.abs(cssHeight - (metrics.get()?.second ?: 0f)) <= 3f)
+            assertTrue("Mobile user-agent must identify Android Mobile; actual='${userAgent.get()}'",
+                userAgent.get()?.contains("Android") == true && userAgent.get()?.contains("Mobile") == true)
+            assertEquals("Responsive fixture must select mobile layout", "true",
+                pageJs("getComputedStyle(document.body,'::after').content.indexOf('MOBILE_LAYOUT') >= 0"))
+        }
+    }
+
+    @Test
+    fun desktopViewportUses1366By768CssPixelsAndDesktopUserAgent() {
+        FixtureServer().use { server ->
+            val device = launchSnapshots()
+            openBrowser(device)
+            loadFixture(device, server.url("/responsive"))
+            clickText(device, "Desktop")
+            assertTrue("Desktop viewport should finish applying",
+                device.wait(Until.hasObject(By.text("Desktop view · 1366px viewport · Ready")), 20_000))
+            assertEquals("Desktop CSS width must be exactly 1366px", "1366", pageJs("String(window.innerWidth)"))
+            assertEquals("Desktop CSS height must be exactly 768px", "768", pageJs("String(window.innerHeight)"))
+            val web = privateField("webView") as android.webkit.WebView
+            val userAgent = AtomicReference<String>()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { userAgent.set(web.settings.userAgentString) }
+            assertTrue("Desktop UA must identify Windows and exclude Android Mobile; actual='${userAgent.get()}'",
+                userAgent.get()?.contains("Windows NT") == true &&
+                    userAgent.get()?.contains("Android") == false &&
+                    userAgent.get()?.contains("Mobile") == false)
+            assertEquals("Responsive fixture must select desktop layout", "true",
+                pageJs("getComputedStyle(document.body,'::after').content.indexOf('DESKTOP_LAYOUT') >= 0"))
+        }
+    }
+
+    @Test
+    fun viewportSwitchingZoomAndRecordingPreserveSelectedMode() {
+        FixtureServer().use { server ->
+            val device = launchSnapshots()
+            openBrowser(device)
+            loadFixture(device, server.url("/long"))
+            val originalUrl = currentWebUrl()
+            val web = privateField("webView") as android.webkit.WebView
+
+            clickText(device, "Desktop")
+            assertTrue("Desktop switch should finish",
+                device.wait(Until.hasObject(By.text("Desktop view · 1366px viewport · Ready")), 20_000))
+            assertEquals("Desktop switch must preserve the page URL", originalUrl, currentWebUrl())
+            assertEquals("Desktop switch must retain a 1366px viewport", "1366", pageJs("String(window.innerWidth)"))
+
+            clickText(device, "Mobile")
+            assertTrue("Mobile switch should finish",
+                device.wait(Until.hasObject(By.textContains("Mobile view ·")), 20_000))
+            assertEquals("Mobile switch must preserve the page URL", originalUrl, currentWebUrl())
+            assertEquals("Long page must remain loaded after mode changes", "true",
+                pageJs("document.body.innerText.includes('LONG_PAGE_TOP')"))
+
+            val initialScale = AtomicReference<Float>()
+            val zoomedScale = AtomicReference<Float>()
+            val zoomSupported = AtomicReference<Boolean>()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                initialScale.set(web.scale)
+                zoomSupported.set(web.settings.supportZoom && web.settings.builtInZoomControls)
+                web.zoomIn()
+            }
+            Thread.sleep(350)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { zoomedScale.set(web.scale) }
+            assertTrue("Pinch zoom must be enabled", zoomSupported.get() == true)
+            assertTrue("Zoom must increase the real WebView scale; before=${initialScale.get()} after=${zoomedScale.get()}",
+                (zoomedScale.get() ?: 1f) > (initialScale.get() ?: 1f))
+            assertTrue("Page must remain scrollable after zoom",
+                web.canScrollVertically(1) || pageJs("document.documentElement.scrollHeight > window.innerHeight") == "true")
+
+            fun verifyRecordingViewport(mode: String, expectedWidth: String) {
+                clickText(device, mode)
+                val start = MainActivity::class.java.getDeclaredMethod("startWebpageRecording")
+                start.isAccessible = true
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { start.invoke(activeActivity()) }
+                try {
+                    val deadline = System.currentTimeMillis() + 15_000
+                    var capture: android.webkit.WebView? = null
+                    while (System.currentTimeMillis() < deadline && capture == null) {
+                        capture = privateField("recordingWebView") as? android.webkit.WebView
+                        if (capture == null) Thread.sleep(150)
+                    }
+                    assertNotNull("Recording WebView must be created in $mode mode", capture)
+                    val mainUa = AtomicReference<String>()
+                    val captureUa = AtomicReference<String>()
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                        mainUa.set(web.settings.userAgentString)
+                        captureUa.set(capture!!.settings.userAgentString)
+                    }
+                    assertEquals("Recording WebView must inherit $mode user-agent", mainUa.get(), captureUa.get())
+                    val jsDeadline = System.currentTimeMillis() + 15_000
+                    var width = "0"
+                    while (System.currentTimeMillis() < jsDeadline && width != expectedWidth) {
+                        val result = AtomicReference<String>("0")
+                        val latch = CountDownLatch(1)
+                        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                            capture!!.evaluateJavascript("String(window.innerWidth)") {
+                                result.set((it ?: "0").trim('"'))
+                                latch.countDown()
+                            }
+                        }
+                        if (latch.await(3, TimeUnit.SECONDS)) width = result.get()
+                        if (width != expectedWidth) Thread.sleep(200)
+                    }
+                    assertEquals("Recording CSS viewport must match selected $mode mode", expectedWidth, width)
+                } finally {
+                    val stop = MainActivity::class.java.getDeclaredMethod("stopRecording")
+                    stop.isAccessible = true
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync { stop.invoke(activeActivity()) }
+                    Thread.sleep(300)
+                }
+            }
+            verifyRecordingViewport("Desktop", "1366")
+            verifyRecordingViewport("Mobile", pageJs("String(window.innerWidth)").trim('"'))
+        }
+    }
+
     @Test
     fun themePreferenceSurvivesActivityRecreationAndRepeatedLaunches() {
         val device = launchSnapshots()
@@ -595,6 +731,7 @@ class SnapshotsSmokeTest {
                     }
                     "/second" -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><h1>SNAPSHOTS_FIXTURE_SECOND</h1><p>Second deterministic page.</p></body></html>"""
                     "/interactive" -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}#wide{width:1800px;height:160px;background:#eee}</style></head><body><h1>INTERACTIVE_FIXTURE</h1><form onsubmit="event.preventDefault();document.getElementById('form-result').textContent='FORM_OK:'+this.message.value"><input name="message"><button type="submit">Submit fixture</button></form><p id="form-result">FORM_WAITING</p><div id="wide">WIDE_CONTENT_END</div></body></html>"""
+                    "/responsive" -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;font:20px sans-serif}body:after{content:'MOBILE_LAYOUT';display:block}@media(min-width:1000px){body:after{content:'DESKTOP_LAYOUT'}}</style></head><body><h1>RESPONSIVE_FIXTURE</h1><p>Viewport breakpoint fixture.</p></body></html>"""
                     "/long" -> buildString {
                         append("""<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{font:24px sans-serif;margin:0}section{height:600px;padding:24px;box-sizing:border-box;border-bottom:2px solid #333}</style></head><body><section>LONG_PAGE_TOP</section>""")
                         for (i in 1..5) append("<section>LONG_PAGE_SECTION_$i</section>")
