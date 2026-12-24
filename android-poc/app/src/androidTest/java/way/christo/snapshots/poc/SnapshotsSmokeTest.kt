@@ -733,6 +733,153 @@ class SnapshotsSmokeTest {
     }
 
     @Test
+    fun captureGalleryShowsRealImageAndVideoThumbnailsAndScrolls() {
+        val device = launchSnapshots()
+        openBrowser(device)
+        FixtureServer().use { server ->
+            val activity = activeActivity()
+            val outputDirectory = MainActivity::class.java.getDeclaredMethod(
+                "outputDirectory", String::class.java
+            ).apply { isAccessible = true }
+            val imageDirectory = outputDirectory.invoke(activity, "image") as File
+            val videoDirectory = outputDirectory.invoke(activity, "video") as File
+            imageDirectory.mkdirs()
+            videoDirectory.mkdirs()
+            imageDirectory.listFiles()?.forEach { it.delete() }
+            videoDirectory.listFiles()?.forEach { it.delete() }
+
+            val prefix = "group6-${System.currentTimeMillis()}"
+            for (index in 0 until 12) {
+                val bitmap = android.graphics.Bitmap.createBitmap(
+                    320, 180, android.graphics.Bitmap.Config.ARGB_8888
+                )
+                try {
+                    bitmap.eraseColor(android.graphics.Color.rgb(
+                        30 + index * 15, 80 + index * 8, 180 - index * 10
+                    ))
+                    FileOutputStream(File(imageDirectory, "$prefix-$index.png")).use {
+                        assertTrue("Test image should encode as PNG",
+                            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+
+            loadFixture(device, server.url("/recording"))
+            val recordingActivity = activeActivity()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                MainActivity::class.java.getDeclaredField("chosenWidth").apply {
+                    isAccessible = true
+                    setInt(recordingActivity, 1280)
+                }
+                MainActivity::class.java.getDeclaredField("chosenHeight").apply {
+                    isAccessible = true
+                    setInt(recordingActivity, 720)
+                }
+                MainActivity::class.java.getDeclaredMethod("startWebpageRecording").apply {
+                    isAccessible = true
+                    invoke(recordingActivity)
+                }
+            }
+            var recordingBrowser: android.webkit.WebView? = null
+            val recordingDeadline = System.currentTimeMillis() + 15_000
+            while (System.currentTimeMillis() < recordingDeadline && recordingBrowser == null) {
+                recordingBrowser = privateField("recordingWebView") as? android.webkit.WebView
+                if (recordingBrowser == null) Thread.sleep(150)
+            }
+            assertNotNull("Video fixture should open in the recording WebView", recordingBrowser)
+            val pageReady = AtomicReference<String>("false")
+            val pageLatch = CountDownLatch(1)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                recordingBrowser!!.evaluateJavascript(
+                    "document.getElementById('recording-proof') && document.body.innerText.includes('SNAPSHOTS_RECORDING_PROOF')"
+                ) {
+                    pageReady.set((it ?: "false").trim('"'))
+                    pageLatch.countDown()
+                }
+            }
+            assertTrue("Video fixture should render before adding it to the gallery",
+                pageLatch.await(15, TimeUnit.SECONDS) && pageReady.get() == "true")
+            Thread.sleep(3_000)
+            val videoFile = privateField("recordingFile") as File
+            val stop = MainActivity::class.java.getDeclaredMethod("stopRecording").apply {
+                isAccessible = true
+            }
+            val stoppingActivity = activeActivity()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                stop.invoke(stoppingActivity)
+            }
+            assertTrue("Gallery video fixture must be a valid saved MP4",
+                videoFile.exists() && videoFile.length() > 1_024L)
+            videoFile.setLastModified(System.currentTimeMillis() + 10_000L)
+
+            clickText(device, "Captures")
+            assertTrue("Gallery should list all 13 test captures",
+                device.wait(Until.hasObject(By.text("13 saved items")), 10_000))
+
+            val gallery = AtomicReference<android.widget.GridView?>()
+            val inspect: (android.view.View) -> android.widget.GridView? = { root ->
+                fun search(view: android.view.View): android.widget.GridView? {
+                    if (view is android.widget.GridView) return view
+                    if (view is android.view.ViewGroup) {
+                        for (index in 0 until view.childCount) {
+                            val found = search(view.getChildAt(index))
+                            if (found != null) return found
+                        }
+                    }
+                    return null
+                }
+                search(root)
+            }
+            val galleryActivity = activeActivity()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                gallery.set(inspect(galleryActivity.window.decorView))
+            }
+            val grid = gallery.get() ?: throw AssertionError("Capture gallery GridView must exist")
+            val visibleChecks = AtomicReference<List<Pair<String, Boolean>>>(emptyList())
+            val canScroll = AtomicReference<Boolean>(false)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                assertEquals("Gallery adapter should contain 13 files", 13, grid.adapter.count)
+                canScroll.set(grid.canScrollVertically(1))
+                val checks = mutableListOf<Pair<String, Boolean>>()
+                for (index in 0 until grid.childCount) {
+                    val tile = grid.getChildAt(index)
+                    val thumb = tile.findViewWithTag<android.widget.ImageView>("capture-thumb")
+                    val kind = tile.findViewWithTag<android.widget.TextView>("capture-kind")?.text?.toString() ?: ""
+                    checks.add(Pair(kind, thumb?.drawable != null &&
+                        (thumb.drawable.intrinsicWidth > 0 && thumb.drawable.intrinsicHeight > 0)))
+                }
+                visibleChecks.set(checks)
+            }
+            assertTrue("Gallery should be vertically scrollable with 13 captures", canScroll.get())
+            assertTrue("Visible image and video tiles must show real thumbnails; checks=${visibleChecks.get()}",
+                visibleChecks.get().size >= 4 && visibleChecks.get().all { it.second })
+            assertTrue("Newest video item should have a VIDEO thumbnail; checks=${visibleChecks.get()}",
+                visibleChecks.get().first().first.contains("VIDEO"))
+
+            val gridNode = device.findObject(By.clazz("android.widget.GridView"))
+                ?: throw AssertionError("Gallery GridView should be accessible for scrolling")
+            val bounds = gridNode.visibleBounds
+            assertTrue("Gallery should scroll to older captures",
+                device.swipe(bounds.centerX(), bounds.bottom - 40, bounds.centerX(), bounds.top + 40, 20))
+            val scrollDeadline = System.currentTimeMillis() + 5_000
+            var firstVisible = 0
+            while (System.currentTimeMillis() < scrollDeadline && firstVisible == 0) {
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    firstVisible = grid.firstVisiblePosition
+                }
+                if (firstVisible == 0) Thread.sleep(100)
+            }
+            assertTrue("Gallery should reveal older captures after scrolling; firstVisible=$firstVisible",
+                firstVisible > 0)
+
+            imageDirectory.listFiles()?.filter { it.name.startsWith(prefix) }?.forEach { it.delete() }
+            videoFile.delete()
+        }
+    }
+
+    @Test
     fun webpageRecordingFollowsBrowserScrollGestures() {
         val device = launchSnapshots()
         openBrowser(device)
