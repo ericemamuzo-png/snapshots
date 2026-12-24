@@ -784,22 +784,23 @@ class SnapshotsSmokeTest {
             val fit = fitValues.get()!!
             assertTrue("Image should initially fit inside viewer", fit[android.graphics.Matrix.MSCALE_X] > 0f && fit[android.graphics.Matrix.MSCALE_X] < 1f)
             val instrumentation = InstrumentationRegistry.getInstrumentation()
-            val downTime = android.os.SystemClock.uptimeMillis()
+            val cx = image.width / 2f
+            val cy = image.height / 2f
+            // Use UiAutomator's real multi-pointer injection rather than dispatching
+            // synthetic MotionEvents directly to the View. Direct dispatch bypasses
+            // the input pipeline and produced no ScaleGestureDetector callback.
+            val imageSurface = device.findObject(By.clazz("android.widget.ImageView"))
+            assertNotNull("Image viewer surface must be discoverable for a real pinch gesture", imageSurface)
+            imageSurface.pinchOpen(1.0f, 12)
+            val zoomValues = AtomicReference<FloatArray>()
+            instrumentation.runOnMainSync { zoomValues.set(FloatArray(9).also { image.imageMatrix.getValues(it) }) }
             fun send(action: Int, elapsed: Long, points: List<Pair<Float, Float>>) {
+                val downTime = android.os.SystemClock.uptimeMillis()
                 val properties = Array(points.size) { index -> android.view.MotionEvent.PointerProperties().apply { id = index; toolType = android.view.MotionEvent.TOOL_TYPE_FINGER } }
                 val coordinates = Array(points.size) { index -> android.view.MotionEvent.PointerCoords().apply { x = points[index].first; y = points[index].second; pressure = 1f; size = 1f } }
                 val event = android.view.MotionEvent.obtain(downTime, downTime + elapsed, action, points.size, properties, coordinates, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
                 try { instrumentation.runOnMainSync { image.dispatchTouchEvent(event) } } finally { event.recycle() }
             }
-            val cx = image.width / 2f
-            val cy = image.height / 2f
-            send(android.view.MotionEvent.ACTION_DOWN, 0, listOf(cx - 100f to cy))
-            send(android.view.MotionEvent.ACTION_POINTER_DOWN or (1 shl android.view.MotionEvent.ACTION_POINTER_INDEX_SHIFT), 20, listOf(cx - 100f to cy, cx + 100f to cy))
-            send(android.view.MotionEvent.ACTION_MOVE, 60, listOf(cx - 200f to cy, cx + 200f to cy))
-            send(android.view.MotionEvent.ACTION_POINTER_UP or (1 shl android.view.MotionEvent.ACTION_POINTER_INDEX_SHIFT), 80, listOf(cx - 200f to cy, cx + 200f to cy))
-            send(android.view.MotionEvent.ACTION_UP, 100, listOf(cx - 200f to cy))
-            val zoomValues = AtomicReference<FloatArray>()
-            instrumentation.runOnMainSync { zoomValues.set(FloatArray(9).also { image.imageMatrix.getValues(it) }) }
             assertTrue("Pinch-out should enlarge image; fit=${fit[android.graphics.Matrix.MSCALE_X]} zoom=${zoomValues.get()[android.graphics.Matrix.MSCALE_X]}", zoomValues.get()[android.graphics.Matrix.MSCALE_X] > fit[android.graphics.Matrix.MSCALE_X] * 1.5f)
             val beforePan = zoomValues.get()
             send(android.view.MotionEvent.ACTION_DOWN, 200, listOf(cx to cy))
