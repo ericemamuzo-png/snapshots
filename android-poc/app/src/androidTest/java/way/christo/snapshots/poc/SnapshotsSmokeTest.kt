@@ -317,8 +317,10 @@ class SnapshotsSmokeTest {
             assertTrue("Address should return to the first fixture URL after Back",
                 device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5_000)!!.text.endsWith("/"))
             clickText(device, "Forward")
-            assertTrue("Browser Forward should restore second fixture page",
-                device.wait(Until.hasObject(By.textContains("SNAPSHOTS_FIXTURE_SECOND")), 10_000))
+            assertTrue("Browser Forward should restore second fixture page in the WebView DOM",
+                waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_SECOND')", 20_000))
+            assertTrue("Address should return to the second fixture URL after Forward",
+                device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5_000)!!.text.contains("/second"))
             clickText(device, "Reload")
             assertTrue("Reload should finish loading the second page",
                 device.wait(Until.hasObject(By.textContains("Ready")), 10_000))
