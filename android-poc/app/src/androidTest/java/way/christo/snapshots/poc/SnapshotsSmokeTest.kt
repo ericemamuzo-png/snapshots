@@ -116,7 +116,7 @@ class SnapshotsSmokeTest {
         assertTrue("Record action should be visible", device.hasObject(By.text("Record")))
         assertTrue("Captures action should be visible", device.hasObject(By.text("Captures")))
         assertTrue("Reload navigation should be visible", device.hasObject(By.text("Reload")))
-        device.findObject(By.text("Captures")).click()
+        clickText(device, "Captures")
         assertTrue("Capture gallery should open",
             device.wait(Until.hasObject(By.text("Your captures")), 10_000))
     }
@@ -129,39 +129,39 @@ class SnapshotsSmokeTest {
             device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5_000))
         visit(device, "Captures", "Your captures")
         assertTrue("Gallery should show saved-item count", device.hasObject(By.textContains("saved items")))
-        device.findObject(By.text("← Back")).click()
+        clickText(device, "← Back")
         assertTrue("Capture back action should return home", device.wait(Until.hasObject(By.text("SNAPSHOTS")), 5_000))
 
         visit(device, "Settings", "Appearance")
         val theme = device.wait(Until.findObject(By.textContains("Change theme")), 5_000)
         assertNotNull("Theme selector should exist", theme)
-        theme!!.click()
-        device.wait(Until.findObject(By.text("Light")), 5_000)!!.click()
+        clickTextContains(device, "Change theme")
+        clickText(device, "Light")
         assertTrue("Light selection should persist in settings",
             device.wait(Until.hasObject(By.text("Change theme  ·  Light")), 5_000))
-        device.findObject(By.textContains("Change theme")).click()
-        device.wait(Until.findObject(By.text("Dark")), 5_000)!!.click()
+        clickTextContains(device, "Change theme")
+        clickText(device, "Dark")
         assertTrue("Dark selection should persist in settings",
             device.wait(Until.hasObject(By.text("Change theme  ·  Dark")), 5_000))
-        device.findObject(By.textContains("Change theme")).click()
-        device.wait(Until.findObject(By.text("System default")), 5_000)!!.click()
+        clickTextContains(device, "Change theme")
+        clickText(device, "System default")
         assertTrue("System default selection should persist in settings",
             device.wait(Until.hasObject(By.text("Change theme  ·  System default")), 5_000))
 
-        device.findObject(By.text("← Back")).click()
+        clickText(device, "← Back")
         visit(device, "FAQ", "FAQ")
-        device.findObject(By.text("← Back")).click()
+        clickText(device, "← Back")
         visit(device, "About", "About")
-        device.findObject(By.text("← Back")).click()
+        clickText(device, "← Back")
         visit(device, "Support", "Support")
-        device.findObject(By.text("← Back")).click()
+        clickText(device, "← Back")
         assertTrue("Information pages should return to Home",
             device.wait(Until.hasObject(By.text("SNAPSHOTS")), 5_000))
 
         visit(device, "Settings", "Appearance")
         assertTrue("Theme preference should remain selected after leaving and reopening Settings",
             device.hasObject(By.text("Change theme  ·  System default")))
-        device.findObject(By.text("← Back")).click()
+        clickText(device, "← Back")
         visit(device, "Browser", "Snap")
         device.pressBack()
         assertTrue("System Back from an empty browser should return Home",
@@ -176,8 +176,13 @@ class SnapshotsSmokeTest {
             loadFixture(device, server.url("/"))
             assertTrue("Home fixture content should render",
                 device.wait(Until.hasObject(By.textContains("SNAPSHOTS_FIXTURE_HOME")), 25_000))
+            assertTrue("Fixture interaction control should be exposed",
+                device.wait(Until.hasObject(By.text("Test page interaction")), 5_000))
+            clickText(device, "Test page interaction")
+            assertTrue("Webpage JavaScript interaction should execute",
+                device.wait(Until.hasObject(By.text("INTERACTION_OK")), 5_000))
 
-                clickText(device, "Open second fixture page")
+            clickText(device, "Open second fixture page")
             assertTrue("Second page should load",
                 device.wait(Until.hasObject(By.textContains("SNAPSHOTS_FIXTURE_SECOND")), 10_000))
             assertTrue("Address should update after link navigation",
@@ -229,10 +234,10 @@ class SnapshotsSmokeTest {
             assertTrue("Long fixture should render its top marker",
                 device.wait(Until.hasObject(By.textContains("LONG_PAGE_TOP")), 10_000))
 
-            device.findObject(By.text("Desktop")).click()
+            clickText(device, "Desktop")
             assertTrue("Desktop mode should report a 1366 CSS-pixel viewport",
                 device.wait(Until.hasObject(By.text("Desktop view · 1366px viewport · Ready")), 20_000))
-            device.findObject(By.text("Mobile")).click()
+            clickText(device, "Mobile")
             assertTrue("Mobile mode should return to a mobile viewport",
                 device.wait(Until.hasObject(By.textContains("Mobile view ·")), 20_000))
 
