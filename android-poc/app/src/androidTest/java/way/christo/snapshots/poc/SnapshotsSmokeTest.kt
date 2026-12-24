@@ -1866,7 +1866,7 @@ class SnapshotsSmokeTest {
             val recentTasks = device.executeShellCommand("dumpsys activity recents")
             assertTrue(
                 "Snapshots task should remain in Android Recents; recent task dump did not contain ${context.packageName}",
-                recentTasks.contains(context.packageName)
+                recentTasks.contains(InstrumentationRegistry.getInstrumentation().targetContext.packageName)
             )
             // The current task is the focused card in the overview; selecting it
             // with Enter avoids depending on launcher-specific accessibility labels.
