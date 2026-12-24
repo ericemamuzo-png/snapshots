@@ -750,23 +750,39 @@ class SnapshotsSmokeTest {
                     assertEquals("Segment width should remain HD", 1280, bitmap.width)
                     assertTrue("Segment height must be positive and no taller than HD", bitmap.height in 1..720)
                     assertTrue("PNG segment must contain a valid encoded image", file.length() > 100L)
-                    // Scan across the bitmap instead of checking only nine fixed points.
-                    // PixelCopy can place the visible WebView area centrally in the output,
-                    // so sparse fixed coordinates can miss valid page content on API 28.
-                    var hasRenderedPixels = false
-                    var y = 0
-                    while (y < bitmap.height && !hasRenderedPixels) {
-                        var x = 0
-                        while (x < bitmap.width && !hasRenderedPixels) {
+                    // Record the actual saved bitmap contents before asserting. This distinguishes
+                    // a blank capture from a crop/scale/layout problem on Android 9.
+                    var nonWhitePixels = 0
+                    var minX = bitmap.width
+                    var minY = bitmap.height
+                    var maxX = -1
+                    var maxY = -1
+                    for (y in 0 until bitmap.height) {
+                        for (x in 0 until bitmap.width) {
                             if (bitmap.getPixel(x, y) != android.graphics.Color.WHITE) {
-                                hasRenderedPixels = true
+                                nonWhitePixels++
+                                minX = minOf(minX, x)
+                                minY = minOf(minY, y)
+                                maxX = maxOf(maxX, x)
+                                maxY = maxOf(maxY, y)
                             }
-                            x += 8
                         }
-                        y += 8
                     }
+                    val bounds = if (nonWhitePixels == 0) "none" else "$minX,$minY-$maxX,$maxY"
+                    val center = Integer.toHexString(bitmap.getPixel(bitmap.width / 2, bitmap.height / 2))
+                    val topLeft = Integer.toHexString(bitmap.getPixel(0, 0))
+                    android.util.Log.i(
+                        "SnapshotsCaptureDiag",
+                        "path=$path file=${file.name} size=${bitmap.width}x${bitmap.height} " +
+                            "bytes=${file.length()} nonWhite=$nonWhitePixels bounds=$bounds " +
+                            "topLeft=#$topLeft center=#$center"
+                    )
                     bitmap.recycle()
-                    assertTrue("$path segment should contain rendered page pixels", hasRenderedPixels)
+                    assertTrue(
+                        "$path segment should contain rendered page pixels; " +
+                            "size=${file.length()} bounds=$bounds nonWhite=$nonWhitePixels",
+                        nonWhitePixels > 0
+                    )
                 }
             }
         }
