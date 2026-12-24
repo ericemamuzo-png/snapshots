@@ -1447,7 +1447,7 @@ class SnapshotsSmokeTest {
             Thread.sleep(18_500)
             val videoFile = privateField("recordingFile") as File
             val stop = MainActivity::class.java.getDeclaredMethod("stopRecording").apply { isAccessible = true }
-            InstrumentationRegistry.getInstrumentation().runOnMainSync { stop.invoke(activeActivity()) }
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { stop.invoke(activity) }
             assertTrue("A usable MP4 fixture must be saved", videoFile.exists() && videoFile.length() > 1_024L)
 
             val retriever = MediaMetadataRetriever()
@@ -1471,10 +1471,11 @@ class SnapshotsSmokeTest {
             thumbnail.get()?.recycle()
 
             fun openViewer(file: File = videoFile) {
+                val viewerActivity = activeActivity()
                 InstrumentationRegistry.getInstrumentation().runOnMainSync {
                     MainActivity::class.java.getDeclaredMethod("openVideoCapture", File::class.java).apply {
                         isAccessible = true
-                        invoke(activeActivity(), file)
+                        invoke(viewerActivity, file)
                     }
                 }
             }
@@ -1482,13 +1483,15 @@ class SnapshotsSmokeTest {
                 privateField("activeVideoPlayer") as? android.widget.VideoView
                     ?: throw AssertionError("Active video player reference must exist")
             fun videoPlaying(): Boolean {
+                val currentPlayer = videoPlayer()
                 val result = AtomicReference<Boolean>(false)
-                InstrumentationRegistry.getInstrumentation().runOnMainSync { result.set(videoPlayer().isPlaying) }
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { result.set(currentPlayer.isPlaying) }
                 return result.get()
             }
             fun videoPosition(): Int {
+                val currentPlayer = videoPlayer()
                 val result = AtomicReference<Int>(0)
-                InstrumentationRegistry.getInstrumentation().runOnMainSync { result.set(videoPlayer().currentPosition) }
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { result.set(currentPlayer.currentPosition) }
                 return result.get()
             }
             fun waitForPlayback(expected: Boolean, timeoutMs: Long = 8_000L) {
@@ -1497,9 +1500,8 @@ class SnapshotsSmokeTest {
                 assertTrue("Video playback state should become $expected", videoPlaying() == expected)
             }
             fun dismissViewer() {
-                InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                    (privateField("activeVideoDialog") as? android.app.Dialog)?.dismiss()
-                }
+                val dialog = privateField("activeVideoDialog") as? android.app.Dialog
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { dialog?.dismiss() }
                 Thread.sleep(250)
             }
 
@@ -1596,10 +1598,11 @@ class SnapshotsSmokeTest {
             dismissViewer()
 
             // 12. Back navigation must close the viewer and return to the capture gallery.
+            val galleryActivity = activeActivity()
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 MainActivity::class.java.getDeclaredMethod("showCaptureLibrary").apply {
                     isAccessible = true
-                    invoke(activeActivity())
+                    invoke(galleryActivity)
                 }
             }
             openViewer()
