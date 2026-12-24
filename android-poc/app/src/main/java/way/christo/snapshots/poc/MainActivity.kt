@@ -101,7 +101,30 @@ class MainActivity : Activity() {
         // Required before creating WebViews so Android can draw content beyond the visible viewport.
         WebView.enableSlowWholeDocumentDraw()
         buildInterface()
-        showHome()
+        val restoredPage = savedInstanceState?.getString("snapshots.currentPage")
+        if (restoredPage == "browser") {
+            savedInstanceState.getBundle("snapshots.webViewState")?.let { webView.restoreState(it) }
+            currentPage = "browser"
+            setContentView(browserRoot)
+            address.setText(webView.url.orEmpty())
+            if (webView.url.isNullOrBlank()) {
+                status.text = "Enter a website address to begin"
+            } else {
+                status.text = "$displayMode view · Ready"
+            }
+        } else {
+            showHome()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: android.os.Bundle) {
+        outState.putString("snapshots.currentPage", currentPage)
+        if (::webView.isInitialized) {
+            val webViewState = android.os.Bundle()
+            webView.saveState(webViewState)
+            outState.putBundle("snapshots.webViewState", webViewState)
+        }
+        super.onSaveInstanceState(outState)
     }
 
     private fun buildInterface() {
