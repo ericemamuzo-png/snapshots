@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -39,28 +40,71 @@ class SnapshotsSmokeTest {
         return device
     }
 
+    private fun clickText(device: UiDevice, text: String, timeoutMs: Long = 8_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        do {
+            val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(1)
+            val target = device.wait(Until.findObject(By.text(text)), minOf(1_000L, remaining))
+            if (target != null) {
+                try {
+                    target.click()
+                    return
+                } catch (_: StaleObjectException) {
+                    // The view changed between accessibility lookup and click. Re-query it.
+                }
+            }
+            Thread.sleep(120)
+        } while (System.currentTimeMillis() < deadline)
+        throw AssertionError("Could not reliably click visible text: $text")
+    }
+
+    private fun clickTextContains(device: UiDevice, text: String, timeoutMs: Long = 8_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        do {
+            val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(1)
+            val target = device.wait(Until.findObject(By.textContains(text)), minOf(1_000L, remaining))
+            if (target != null) {
+                try {
+                    target.click()
+                    return
+                } catch (_: StaleObjectException) {
+                    // Re-query after navigation or dialog transitions.
+                }
+            }
+            Thread.sleep(120)
+        } while (System.currentTimeMillis() < deadline)
+        throw AssertionError("Could not reliably click visible text containing: $text")
+    }
+
+    private fun setAddress(device: UiDevice, value: String) {
+        repeat(5) {
+            val field = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 2_000)
+            assertNotNull("Browser address field should be available", field)
+            try {
+                field!!.click()
+                field.setText(value)
+                return
+            } catch (_: StaleObjectException) {
+                Thread.sleep(150)
+            }
+        }
+        throw AssertionError("Browser address field kept changing while entering: $value")
+    }
+
     private fun openBrowser(device: UiDevice) {
-        val action = device.wait(Until.findObject(By.textContains("Open Browser")), 10_000)
-        assertNotNull("Home should provide Open Browser", action)
-        action!!.click()
+        clickTextContains(device, "Open Browser")
         assertTrue("Browser action bar should render", device.wait(Until.hasObject(By.text("Snap")), 10_000))
     }
 
     private fun visit(device: UiDevice, destination: String, expected: String) {
-        val menu = device.wait(Until.findObject(By.text("☰")), 10_000)
-        assertNotNull("Menu button should be available", menu)
-        menu!!.click()
-        val item = device.wait(Until.findObject(By.text(destination)), 5_000)
-        assertNotNull("Drawer should contain $destination", item)
-        item!!.click()
+        clickText(device, "☰")
+        clickText(device, destination)
         assertTrue("$destination should display $expected", device.wait(Until.hasObject(By.text(expected)), 10_000))
     }
 
     private fun loadFixture(device: UiDevice, url: String) {
-        val field = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 10_000)
-        assertNotNull("Browser address field should be available", field)
-        field!!.setText(url)
-        device.findObject(By.text("Go")).click()
+        setAddress(device, url)
+        clickText(device, "Go")
         assertTrue("Fixture should reach Ready state: $url",
             device.wait(Until.hasObject(By.textContains("Ready")), 20_000))
     }
@@ -133,21 +177,21 @@ class SnapshotsSmokeTest {
             assertTrue("Home fixture content should render",
                 device.wait(Until.hasObject(By.textContains("SNAPSHOTS_FIXTURE_HOME")), 25_000))
 
-            val secondLink = device.wait(Until.findObject(By.text("Open second fixture page")), 5_000)
-            assertNotNull("Fixture link should be accessible", secondLink)
-            secondLink!!.click()
+                clickText(device, "Open second fixture page")
             assertTrue("Second page should load",
                 device.wait(Until.hasObject(By.textContains("SNAPSHOTS_FIXTURE_SECOND")), 10_000))
             assertTrue("Address should update after link navigation",
                 device.findObject(By.clazz("android.widget.EditText")).text.contains("/second"))
 
-            device.findObject(By.text("Back")).click()
+            clickText(device, "Back")
             assertTrue("Browser Back should restore first fixture page",
-                device.wait(Until.hasObject(By.textContains("SNAPSHOTS_FIXTURE_HOME")), 10_000))
-            device.findObject(By.text("Forward")).click()
+                device.wait(Until.hasObject(By.textContains("SNAPSHOTS_FIXTURE_HOME")), 20_000))
+            assertTrue("Address should return to the first fixture URL after Back",
+                device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5_000)!!.text.endsWith("/"))
+            clickText(device, "Forward")
             assertTrue("Browser Forward should restore second fixture page",
                 device.wait(Until.hasObject(By.textContains("SNAPSHOTS_FIXTURE_SECOND")), 10_000))
-            device.findObject(By.text("Reload")).click()
+            clickText(device, "Reload")
             assertTrue("Reload should finish loading the second page",
                 device.wait(Until.hasObject(By.textContains("Ready")), 10_000))
         }
@@ -164,13 +208,13 @@ class SnapshotsSmokeTest {
             assertTrue("Address should show redirect destination",
                 device.findObject(By.clazz("android.widget.EditText")).text.contains("/second"))
 
-            device.findObject(By.clazz("android.widget.EditText")).setText(server.url("/missing"))
-            device.findObject(By.text("Go")).click()
+            setAddress(device, server.url("/missing"))
+            clickText(device, "Go")
             assertTrue("Missing page should show an error state",
                 device.wait(Until.hasObject(By.text("Page could not be loaded")), 10_000))
 
-            device.findObject(By.clazz("android.widget.EditText")).setText("http://127.0.0.1:1/offline")
-            device.findObject(By.text("Go")).click()
+            setAddress(device, "http://127.0.0.1:1/offline")
+            clickText(device, "Go")
             assertTrue("Unreachable host should show an error state",
                 device.wait(Until.hasObject(By.text("Page could not be loaded")), 10_000))
         }
@@ -195,9 +239,13 @@ class SnapshotsSmokeTest {
             val web = device.findObject(By.clazz("android.webkit.WebView"))
             assertNotNull("Webpage surface should be present", web)
             val bounds = web.visibleBounds
-            repeat(14) { device.swipe(bounds.centerX(), bounds.bottom - 60, bounds.centerX(), bounds.top + 60, 20); Thread.sleep(180) }
+            device.waitForIdle()
+            repeat(12) {
+                device.swipe(bounds.centerX(), bounds.bottom - 90, bounds.centerX(), bounds.top + 90, 60)
+                Thread.sleep(250)
+            }
             assertTrue("Page should remain responsive after repeated scrolling",
-                device.wait(Until.hasObject(By.textContains("LONG_PAGE_BOTTOM")), 10_000))
+                device.wait(Until.hasObject(By.textContains("LONG_PAGE_BOTTOM")), 15_000))
         }
     }
 
