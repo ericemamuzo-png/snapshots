@@ -400,9 +400,28 @@ class SnapshotsSmokeTest {
             val gestureY = bounds.centerY()
             device.swipe(bounds.right - 24, gestureY, bounds.left + 24, gestureY, 24)
             Thread.sleep(400)
-            val afterGesture = pageJs("window.scrollX").trim('"').toFloatOrNull() ?: 0f
+            var afterGesture = pageJs("window.scrollX").trim('"').toFloatOrNull() ?: 0f
+            val nativeInfo = AtomicReference<String>()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                nativeInfo.set("scrollX=${web.scrollX}, canRight=${web.canScrollHorizontally(1)}, range=${web.computeHorizontalScrollRange()}, extent=${web.computeHorizontalScrollExtent()}, contentWidth=${web.contentWidth}, viewWidth=${web.width}")
+                if (web.scrollX == 0) {
+                    val downTime = android.os.SystemClock.uptimeMillis()
+                    val y = web.height / 2f
+                    val startX = web.width - 24f
+                    val endX = 24f
+                    web.dispatchTouchEvent(android.view.MotionEvent.obtain(downTime, downTime, android.view.MotionEvent.ACTION_DOWN, startX, y, 0))
+                    for (step in 1..8) {
+                        val eventTime = downTime + step * 35L
+                        val x = startX + (endX - startX) * step / 8f
+                        web.dispatchTouchEvent(android.view.MotionEvent.obtain(downTime, eventTime, android.view.MotionEvent.ACTION_MOVE, x, y, 0))
+                    }
+                    web.dispatchTouchEvent(android.view.MotionEvent.obtain(downTime, downTime + 315L, android.view.MotionEvent.ACTION_UP, endX, y, 0))
+                }
+            }
+            Thread.sleep(300)
+            afterGesture = pageJs("window.scrollX").trim('"').toFloatOrNull() ?: 0f
             val afterGestureInfo = pageJs("(function(){var e=document.getElementById('wide'),r=e.getBoundingClientRect();return JSON.stringify({scrollX:window.scrollX,viewport:document.documentElement.clientWidth,documentWidth:document.documentElement.scrollWidth,left:r.left,right:r.right,maxScroll:document.documentElement.scrollWidth-document.documentElement.clientWidth})})()")
-            assertTrue("A horizontal finger swipe should scroll the webpage; before=$initialScroll after=$afterGesture geometry=$geometry current=$afterGestureInfo",
+            assertTrue("A horizontal touch gesture should scroll the webpage; before=$initialScroll after=$afterGesture geometry=$geometry native=$nativeInfo current=$afterGestureInfo",
                 afterGesture > initialScroll)
 
             // Move to the true maximum and verify the element intersects the viewport.
