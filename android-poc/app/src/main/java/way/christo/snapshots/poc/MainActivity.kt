@@ -766,6 +766,20 @@ class MainActivity : Activity() {
         return "snapshots-$stamp.$ext"
     }
 
+    // Android 9 WebView can return a blank bitmap when its hardware-accelerated
+    // view is drawn directly to a software Canvas. Force software rendering only
+    // during capture, then restore the original layer configuration.
+    private fun drawWebViewForSnapshot(canvas: Canvas) {
+        val originalLayerType = webView.layerType
+        val needsSoftwareLayer = android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.P
+        if (needsSoftwareLayer) webView.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
+        try {
+            webView.draw(canvas)
+        } finally {
+            if (needsSoftwareLayer) webView.setLayerType(originalLayerType, null)
+        }
+    }
+
     private fun saveViewportSnapshot() {
         if (webView.width <= 0 || webView.height <= 0) {
             toast("Open a webpage before taking a snapshot.")
@@ -778,7 +792,7 @@ class MainActivity : Activity() {
         canvas.save()
         canvas.translate((chosenWidth - webView.width * scale) / 2f, (chosenHeight - webView.height * scale) / 2f)
         canvas.scale(scale, scale)
-        webView.draw(canvas)
+        drawWebViewForSnapshot(canvas)
         canvas.restore()
         saveBitmap(bitmap)
     }
@@ -887,7 +901,7 @@ class MainActivity : Activity() {
                                                     (chosenHeight - webView.height * scale) / 2f - overlapPixels
                                                 )
                                                 canvas.scale(scale, scale)
-                                                webView.draw(canvas)
+                                                drawWebViewForSnapshot(canvas)
                                                 canvas.restore()
 
                                                 val file = File(
