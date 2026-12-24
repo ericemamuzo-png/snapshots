@@ -1452,9 +1452,12 @@ class SnapshotsSmokeTest {
             "saveBitmap", android.graphics.Bitmap::class.java
         ).apply { isAccessible = true }
         instrumentation.runOnMainSync { save.invoke(activity, bitmap) }
+        // Select the file produced by saveBitmap using its own naming contract.
+        // Timestamp ties are possible on Android 9, so newest-file ordering can
+        // accidentally select the separate integrity fixture created below.
         val saved = imageDirectory.listFiles()
-            ?.filter { it.isFile && it.extension == "png" }
-            ?.maxByOrNull { it.lastModified() }
+            ?.filter { it.isFile && it.name.matches(Regex("snapshots-\\d{8}-\\d{6}\\.png")) }
+            ?.maxByOrNull { it.name }
         assertNotNull("Saving a snapshot should create a PNG file", saved)
         val savedFile = saved ?: throw AssertionError("Saved PNG file reference is missing")
         assertTrue("Saved PNG should use the Snapshots timestamp naming convention",
