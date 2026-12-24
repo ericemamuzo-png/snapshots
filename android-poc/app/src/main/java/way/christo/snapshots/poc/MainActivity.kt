@@ -78,6 +78,13 @@ class MainActivity : Activity() {
     private var failedMainFrameUrl: String? = null
     // Retain the active viewer surface for lifecycle cleanup and gesture verification.
     private var activeImageViewer: ZoomableCaptureImage? = null
+    private var activeVideoDialog: AlertDialog? = null
+    private var activeVideoPlayer: VideoView? = null
+    private var activeVideoMediaPlayer: MediaPlayer? = null
+    private var activeVideoSeekBar: SeekBar? = null
+    private var activeVideoPlayButton: Button? = null
+    private var activeVideoErrorLabel: TextView? = null
+    private var resumeVideoOnForeground = false
     private var requestedMainFrameUrl: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -653,12 +660,26 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.BLACK)
         }
         val seek = SeekBar(this)
-        val time = TextView(this).apply { setTextColor(Color.WHITE); textSize = 11f }
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        var speedIndex = 2
+        val time = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 11f
+            text = "0:00 / 0:00"
+        }
+        val errorLabel = TextView(this).apply {
+            setTextColor(0xFFFFB4AB.toInt())
+            textSize = 13f
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            text = "This video cannot be played."
+        }
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
         val speeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+        var speedIndex = 2
         var mediaPlayer: MediaPlayer? = null
-        var playing = true
+        var wasPrepared = false
         val play = Button(this).apply { text = "Pause"; isAllCaps = false }
         val speed = Button(this).apply { text = "1.0×"; isAllCaps = false }
         val back = Button(this).apply { text = "−10s"; isAllCaps = false }
@@ -669,6 +690,7 @@ class MainActivity : Activity() {
         controls.addView(speed, LinearLayout.LayoutParams(0, 48, 1f))
         controller.addView(seek)
         controller.addView(time)
+        controller.addView(errorLabel)
         controller.addView(controls)
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -678,55 +700,121 @@ class MainActivity : Activity() {
         }
         val dialog = AlertDialog.Builder(this).setTitle(file.name).setView(body)
             .setPositiveButton("Close", null).create()
+        activeVideoDialog = dialog
+        activeVideoPlayer = player
+        activeVideoMediaPlayer = null
+        activeVideoSeekBar = seek
+        activeVideoPlayButton = play
+        activeVideoErrorLabel = errorLabel
+
+        fun formatTime(milliseconds: Int): String {
+            val safe = milliseconds.coerceAtLeast(0)
+            return "${safe / 60000}:${(safe / 1000 % 60).toString().padStart(2, '0')}"
+        }
         val updateRunnable = object : Runnable {
             override fun run() {
-                if (dialog.isShowing && player.isPlaying) {
-                    val pos = player.currentPosition
-                    seek.progress = pos
-                    time.text = "${pos / 60000}:${(pos / 1000 % 60).toString().padStart(2, '0')} / ${player.duration.coerceAtLeast(0) / 60000}:${(player.duration.coerceAtLeast(0) / 1000 % 60).toString().padStart(2, '0')}"
-                    seek.postDelayed(this, 400)
+                if (!dialog.isShowing) return
+                val duration = player.duration.coerceAtLeast(0)
+                val position = player.currentPosition.coerceIn(0, duration.coerceAtLeast(0))
+                if (wasPrepared) {
+                    if (seek.max != duration) seek.max = duration
+                    seek.progress = position
+                    time.text = "${formatTime(position)} / ${formatTime(duration)}"
                 }
+                seek.postDelayed(this, 350)
             }
         }
         play.setOnClickListener {
-            if (player.isPlaying) { player.pause(); playing = false; play.text = "Play" }
-            else { player.start(); playing = true; play.text = "Pause"; seek.post(updateRunnable) }
+            if (player.isPlaying) {
+                player.pause()
+                play.text = "Play"
+            } else if (wasPrepared) {
+                player.start()
+                play.text = "Pause"
+                seek.removeCallbacks(updateRunnable)
+                seek.post(updateRunnable)
+            }
         }
-        back.setOnClickListener { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)) }
-        forward.setOnClickListener { player.seekTo((player.currentPosition + 10_000).coerceAtMost(player.duration.coerceAtLeast(0))) }
+        back.setOnClickListener {
+            if (wasPrepared) player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0))
+        }
+        forward.setOnClickListener {
+            if (wasPrepared) player.seekTo((player.currentPosition + 10_000).coerceAtMost(player.duration.coerceAtLeast(0)))
+        }
         speed.setOnClickListener {
             speedIndex = (speedIndex + 1) % speeds.size
             try {
+                val selectedSpeed = speeds[speedIndex]
                 mediaPlayer?.let { mp ->
-                    if (android.os.Build.VERSION.SDK_INT >= 23) mp.playbackParams = PlaybackParams().setSpeed(speeds[speedIndex])
+                    if (android.os.Build.VERSION.SDK_INT >= 23) {
+                        mp.playbackParams = PlaybackParams().setSpeed(selectedSpeed)
+                    } else {
+                        throw UnsupportedOperationException("Playback speed requires Android 6.0 or later.")
+                    }
                 }
                 speed.text = "${speeds[speedIndex]}×"
-            } catch (_: Exception) { toast("Playback speed is not supported by this video.") }
+            } catch (_: Exception) {
+                speedIndex = 2
+                speed.text = "1.0×"
+                toast("Playback speed is not supported by this video.")
+            }
         }
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) time.text = "${progress / 60000}:${(progress / 1000 % 60).toString().padStart(2, '0')}"
+                if (fromUser) time.text = "${formatTime(progress)} / ${formatTime(player.duration)}"
             }
             override fun onStartTrackingTouch(sb: SeekBar?) = Unit
-            override fun onStopTrackingTouch(sb: SeekBar?) { player.seekTo(sb?.progress ?: 0) }
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                if (wasPrepared) player.seekTo(sb?.progress ?: 0)
+            }
         })
         val doubleTap = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDoubleTap(e: MotionEvent): Boolean {
-                if (e.x < player.width / 2f) player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0))
-                else player.seekTo((player.currentPosition + 10_000).coerceAtMost(player.duration.coerceAtLeast(0)))
+                if (!wasPrepared) return true
+                if (e.x < player.width / 2f) {
+                    player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0))
+                } else {
+                    player.seekTo((player.currentPosition + 10_000).coerceAtMost(player.duration.coerceAtLeast(0)))
+                }
                 return true
             }
         })
         player.setOnTouchListener { _, event -> doubleTap.onTouchEvent(event) }
+        player.setOnErrorListener { _, _, _ ->
+            wasPrepared = false
+            errorLabel.visibility = View.VISIBLE
+            play.isEnabled = false
+            speed.isEnabled = false
+            seek.isEnabled = false
+            time.text = "Unable to play this video"
+            true
+        }
         player.setVideoURI(Uri.fromFile(file))
         player.setOnPreparedListener { mp ->
             mediaPlayer = mp
-            seek.max = player.duration
-            time.text = "0:00 / ${player.duration / 60000}:${(player.duration / 1000 % 60).toString().padStart(2, '0')}"
+            activeVideoMediaPlayer = mp
+            wasPrepared = true
+            seek.max = player.duration.coerceAtLeast(0)
+            seek.progress = 0
+            time.text = "${formatTime(0)} / ${formatTime(player.duration)}"
             mp.start()
+            play.text = "Pause"
+            seek.removeCallbacks(updateRunnable)
             seek.post(updateRunnable)
         }
-        dialog.setOnDismissListener { player.stopPlayback(); seek.removeCallbacks(updateRunnable) }
+        dialog.setOnDismissListener {
+            resumeVideoOnForeground = false
+            seek.removeCallbacks(updateRunnable)
+            player.stopPlayback()
+            if (activeVideoDialog === dialog) {
+                activeVideoDialog = null
+                activeVideoPlayer = null
+                activeVideoMediaPlayer = null
+                activeVideoSeekBar = null
+                activeVideoPlayButton = null
+                activeVideoErrorLabel = null
+            }
+        }
         dialog.show()
         dialog.window?.setLayout(-1, (resources.displayMetrics.heightPixels * 0.88f).toInt())
     }
@@ -1432,6 +1520,38 @@ class MainActivity : Activity() {
 
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    override fun onPause() {
+        val player = activeVideoPlayer
+        if (player != null && player.isPlaying) {
+            resumeVideoOnForeground = true
+            player.pause()
+            activeVideoPlayButton?.text = "Play"
+        }
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (resumeVideoOnForeground) {
+            val player = activeVideoPlayer
+            val dialog = activeVideoDialog
+            if (player != null && dialog?.isShowing == true) {
+                player.post {
+                    if (resumeVideoOnForeground && dialog.isShowing && activeVideoPlayer === player) {
+                        try {
+                            player.start()
+                            activeVideoPlayButton?.text = "Pause"
+                        } catch (_: Exception) {
+                            resumeVideoOnForeground = false
+                        }
+                    }
+                }
+            } else {
+                resumeVideoOnForeground = false
+            }
+        }
     }
 
     override fun onBackPressed() {
