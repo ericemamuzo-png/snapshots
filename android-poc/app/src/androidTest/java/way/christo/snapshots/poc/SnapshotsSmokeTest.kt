@@ -496,13 +496,18 @@ class SnapshotsSmokeTest {
 
             // Start a deliberately slow response, then replace it with a fast
             // destination. A late callback from the old request must not win.
-            setAddress(device, server.url("/slow"))
+            val slowUrl = server.url("/slow")
+            setAddress(device, slowUrl)
             clickText(device, "Go")
-            Thread.sleep(120)
+            assertTrue("Slow navigation should begin before it is superseded; status=${currentStatus()}, address=${device.findObject(By.clazz("android.widget.EditText"))?.text}, url=${pageJs("location.href")}",
+                waitForPageJs("location.href.includes('/slow')", 8_000))
+            // Keep the first response open long enough to make cancellation deterministic
+            // on older WebView versions, then navigate to a second local page.
+            Thread.sleep(250)
             setAddress(device, server.url("/second"))
             clickText(device, "Go")
-            assertTrue("Fast destination should replace the slow in-flight request",
-                waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_SECOND')", 15_000))
+            assertTrue("Fast destination should replace the slow in-flight request; status=${currentStatus()}, address=${device.findObject(By.clazz("android.widget.EditText"))?.text}, url=${pageJs("location.href")}, nativeHistory=${webHistoryInfo()}",
+                waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_SECOND')", 20_000))
             assertTrue("Fast destination should report Ready",
                 waitForStatusContains("Ready", 10_000))
             Thread.sleep(1_500)
@@ -567,7 +572,7 @@ class SnapshotsSmokeTest {
                 }
                 val body = when (path) {
                     "/slow" -> {
-                        Thread.sleep(1_200)
+                        Thread.sleep(3_000)
                         """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><h1>SNAPSHOTS_FIXTURE_SLOW</h1></body></html>"""
                     }
                     "/second" -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><h1>SNAPSHOTS_FIXTURE_SECOND</h1><p>Second deterministic page.</p></body></html>"""
