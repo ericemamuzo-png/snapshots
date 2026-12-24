@@ -1454,12 +1454,15 @@ class SnapshotsSmokeTest {
             ?.filter { it.isFile && it.extension == "png" }
             ?.maxByOrNull { it.lastModified() }
         assertNotNull("Saving a snapshot should create a PNG file", saved)
+        val savedFile = saved ?: throw AssertionError("Saved PNG file reference is missing")
         assertTrue("Saved PNG should use the Snapshots timestamp naming convention",
-            saved!!.name.matches(Regex("snapshots-\\d{8}-\\d{6}\\.png")))
-        val decoded = android.graphics.BitmapFactory.decodeFile(saved.absolutePath)
+            savedFile.name.matches(Regex("snapshots-\\d{8}-\\d{6}\\.png")))
+        val decoded = android.graphics.BitmapFactory.decodeFile(savedFile.absolutePath)
         assertNotNull("Saved PNG should decode successfully", decoded)
-        assertTrue("Saved PNG should preserve expected dimensions", decoded!!.width == 64 && decoded.height == 40)
-        decoded.recycle()
+        val decodedBitmap = decoded ?: throw AssertionError("Saved PNG could not be decoded")
+        assertTrue("Saved PNG should preserve expected dimensions",
+            decodedBitmap.width == 64 && decodedBitmap.height == 40)
+        decodedBitmap.recycle()
 
         // 8. Interrupted temporary output must not appear as a completed capture.
         val interrupted = File(imageDirectory, "snapshots-interrupted.png.tmp")
@@ -1487,12 +1490,12 @@ class SnapshotsSmokeTest {
             relaunched.wait(Until.hasObject(By.text("2 saved items")), 8_000))
 
         // 11–13. Deleting one file must remove only that entry; a missing file stays absent.
-        assertTrue("First capture should be deletable from app-scoped storage", saved.delete())
+        assertTrue("First capture should be deletable from app-scoped storage", savedFile.delete())
         clickText(relaunched, "← Back")
         clickText(relaunched, "Captures")
         assertTrue("Deleting one capture must preserve the other saved item",
             relaunched.wait(Until.hasObject(By.text("1 saved items")), 8_000))
-        assertTrue("Deleted capture must remain absent from storage", !saved.exists())
+        assertTrue("Deleted capture must remain absent from storage", !savedFile.exists())
         assertTrue("Remaining capture must still exist", second.exists() && second.length() > 100L)
 
         // 14. Cleanup all temporary fixtures.
