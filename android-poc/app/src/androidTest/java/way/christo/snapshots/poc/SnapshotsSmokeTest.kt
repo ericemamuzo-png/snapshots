@@ -58,7 +58,7 @@ class SnapshotsSmokeTest {
         return found.get() ?: throw AssertionError("Snapshots MainActivity is not resumed")
     }
 
-    private fun privateField(name: String): Any {
+    private fun privateField(name: String): Any? {
         val activity = activeActivity()
         val field = MainActivity::class.java.getDeclaredField(name)
         field.isAccessible = true
@@ -791,7 +791,7 @@ class SnapshotsSmokeTest {
             // the input pipeline and produced no ScaleGestureDetector callback.
             val imageSurface = device.findObject(By.clazz("android.widget.ImageView"))
             assertNotNull("Image viewer surface must be discoverable for a real pinch gesture", imageSurface)
-            imageSurface.pinchOpen(0.85f, 30)
+            imageSurface.pinchOpen(85f, 30)
             device.waitForIdle()
             android.os.SystemClock.sleep(350)
             val zoomValues = AtomicReference<FloatArray>()
