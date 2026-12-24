@@ -1500,6 +1500,12 @@ class SnapshotsSmokeTest {
 
         // 11–13. Deleting one file must remove only that entry; a missing file stays absent.
         assertTrue("First capture should be deletable from app-scoped storage", savedFile.delete())
+        assertTrue(
+            "Deleting the app-generated capture must not delete the independent fixture; " +
+                "saved=${savedFile.canonicalPath}, remaining=${second.canonicalPath}, " +
+                "remainingExists=${second.exists()}, remainingLength=${second.length()}",
+            second.exists() && second.length() > 100L
+        )
         clickText(relaunched, "← Back")
         // The gallery Back action returns to Home; Captures is available in the
         // browser toolbar, so reopen Browser before navigating back to the gallery.
@@ -1510,7 +1516,11 @@ class SnapshotsSmokeTest {
         assertTrue("Deleted capture must disappear from the gallery",
             !relaunched.hasObject(By.text(savedFile.nameWithoutExtension)))
         assertTrue("Deleted capture must remain absent from storage", !savedFile.exists())
-        assertTrue("Remaining capture must still exist", second.exists() && second.length() > 100L)
+        assertTrue(
+            "Remaining capture must still exist after gallery refresh; " +
+                "path=${second.canonicalPath}, exists=${second.exists()}, length=${second.length()}",
+            second.exists() && second.length() > 100L
+        )
 
         // 14. Cleanup all temporary fixtures.
         interrupted.delete()
