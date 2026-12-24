@@ -455,21 +455,19 @@ class SnapshotsSmokeTest {
             assertEquals("Long page must remain loaded after mode changes", "true",
                 pageJs("document.body.innerText.includes('LONG_PAGE_TOP')"))
 
-            val initialScale = AtomicReference<Float>()
-            val zoomedScale = AtomicReference<Float>()
+            val initialScale = pageJs("window.visualViewport.scale").trim('"').toFloatOrNull() ?: 1f
             val zoomSupported = AtomicReference<Boolean>()
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                initialScale.set(web.scale)
                 zoomSupported.set(web.settings.supportZoom() && web.settings.builtInZoomControls)
             }
             val webSurface = device.findObject(By.clazz("android.webkit.WebView"))
             assertNotNull("WebView surface must be available for a real pinch gesture", webSurface)
             webSurface!!.pinchOpen(0.75f, 900)
-            Thread.sleep(500)
-            InstrumentationRegistry.getInstrumentation().runOnMainSync { zoomedScale.set(web.scale) }
+            Thread.sleep(700)
+            val zoomedScale = pageJs("window.visualViewport.scale").trim('"').toFloatOrNull() ?: 1f
             assertTrue("Pinch zoom must be enabled", zoomSupported.get() == true)
-            assertTrue("Zoom must increase the real WebView scale; before=${initialScale.get()} after=${zoomedScale.get()}",
-                (zoomedScale.get() ?: 1f) > (initialScale.get() ?: 1f))
+            assertTrue("Real pinch-out must increase visualViewport.scale; before=$initialScale after=$zoomedScale",
+                zoomedScale > initialScale)
             assertTrue("Page must remain scrollable after zoom",
                 web.canScrollVertically(1) || pageJs("document.documentElement.scrollHeight > window.innerHeight") == "true")
 
