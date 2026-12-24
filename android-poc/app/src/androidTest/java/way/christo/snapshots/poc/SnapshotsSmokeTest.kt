@@ -412,7 +412,7 @@ class SnapshotsSmokeTest {
                 pageJs("(function(){var d=document.documentElement;window.scrollTo(d.scrollWidth,window.scrollY);return Math.abs(window.scrollX-(d.scrollWidth-d.clientWidth)) <= 2})()"))
             val finalGeometry = pageJs("(function(){var e=document.getElementById('wide'),r=e.getBoundingClientRect(),w=document.documentElement.clientWidth;return JSON.stringify({scrollX:window.scrollX,viewport:w,documentWidth:document.documentElement.scrollWidth,left:r.left,right:r.right,maxScroll:document.documentElement.scrollWidth-w})})()")
             assertEquals("Wide content should remain geometrically aligned at the horizontal boundary; geometry=$finalGeometry", "true",
-                pageJs("(function(){var e=document.getElementById('wide'),r=e.getBoundingClientRect(),w=document.documentElement.clientWidth;return window.scrollX>0 && r.left<=1 && r.right>=w-1 && r.right<=w+1})()")
+                pageJs("(function(){var e=document.getElementById('wide'),r=e.getBoundingClientRect(),w=document.documentElement.clientWidth;return window.scrollX>0 && r.left<=1 && r.right>=w-1 && r.right<=w+1})()"))
         }
     }
     private class FixtureServer : AutoCloseable {
