@@ -791,7 +791,9 @@ class SnapshotsSmokeTest {
             // the input pipeline and produced no ScaleGestureDetector callback.
             val imageSurface = device.findObject(By.clazz("android.widget.ImageView"))
             assertNotNull("Image viewer surface must be discoverable for a real pinch gesture", imageSurface)
-            imageSurface.pinchOpen(1.0f, 12)
+            imageSurface.pinchOpen(0.85f, 30)
+            device.waitForIdle()
+            android.os.SystemClock.sleep(350)
             val zoomValues = AtomicReference<FloatArray>()
             instrumentation.runOnMainSync { zoomValues.set(FloatArray(9).also { image.imageMatrix.getValues(it) }) }
             fun send(action: Int, elapsed: Long, points: List<Pair<Float, Float>>) {
@@ -819,7 +821,9 @@ class SnapshotsSmokeTest {
             assertTrue("Double-tap should restore fitted scale", kotlin.math.abs(reset.get()[android.graphics.Matrix.MSCALE_X] - fit[android.graphics.Matrix.MSCALE_X]) < 0.02f)
             assertTrue("Double-tap should restore fitted horizontal position", kotlin.math.abs(reset.get()[android.graphics.Matrix.MTRANS_X] - fit[android.graphics.Matrix.MTRANS_X]) < 2f)
             assertTrue("Double-tap should restore fitted vertical position", kotlin.math.abs(reset.get()[android.graphics.Matrix.MTRANS_Y] - fit[android.graphics.Matrix.MTRANS_Y]) < 2f)
-            clickText(device, "Close")
+            // AlertDialog's positive-button accessibility node is inconsistent
+            // across Android releases; Back reliably dismisses the modal.
+            device.pressBack()
             assertTrue("Closing viewer should return to gallery", device.wait(Until.hasObject(By.text("Your captures")), 5_000))
             assertTrue("Viewer reference should clear when dialog closes", privateField("activeImageViewer") == null)
         } finally { imageFile.delete() }
