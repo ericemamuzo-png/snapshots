@@ -70,6 +70,7 @@ class MainActivity : Activity() {
     private var mobileUserAgent = ""
     private var mainFrameLoadFailed = false
     private var failedMainFrameUrl: String? = null
+    private var requestedMainFrameUrl: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -249,23 +250,29 @@ class MainActivity : Activity() {
             overScrollMode = View.OVER_SCROLL_NEVER
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                    // Internal error documents must not clear the failure for the requested URL.
+                    // Track the active main-frame URL so late callbacks from an older page
+                    // cannot overwrite the loading/error state of a newer navigation.
                     if (!url.isNullOrBlank() &&
                         (url.startsWith("http://") || url.startsWith("https://"))) {
                         if (url != failedMainFrameUrl) {
                             mainFrameLoadFailed = false
                             failedMainFrameUrl = null
                         }
+                        requestedMainFrameUrl = url
                         address.setText(url)
                     }
                     status.text = "Loading website…"
                 }
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (!url.isNullOrBlank() && (url.startsWith("http://") || url.startsWith("https://"))) {
+                        if (url != requestedMainFrameUrl) return
                         address.setText(url)
                     }
-                    // A failed destination must not be reported Ready by any later finish callback.
-                    if (mainFrameLoadFailed) return
+                    // Ignore stale finishes and preserve a failed destination's error state.
+                    if (mainFrameLoadFailed) {
+                        status.text = "Page could not be loaded"
+                        return
+                    }
                     applyViewportLayout()
                     enforceDesktopViewport(webView) {
                         // Give the viewport meta change time to trigger a responsive relayout.
@@ -279,16 +286,20 @@ class MainActivity : Activity() {
                     }
                 }
                 override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
-                    if (request?.isForMainFrame == true) {
+                    val requestUrl = request?.url?.toString()
+                    if (request?.isForMainFrame == true || (!requestUrl.isNullOrBlank() && requestUrl == requestedMainFrameUrl)) {
                         mainFrameLoadFailed = true
-                        failedMainFrameUrl = request.url.toString()
+                        failedMainFrameUrl = requestUrl ?: requestedMainFrameUrl
                         status.text = "Page could not be loaded"
                     }
                 }
                 override fun onReceivedHttpError(view: WebView?, request: android.webkit.WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
-                    if (request?.isForMainFrame == true && response != null && response.statusCode >= 400) {
+                    val requestUrl = request?.url?.toString()
+                    val isCurrentMainFrame = request?.isForMainFrame == true ||
+                        (!requestUrl.isNullOrBlank() && requestUrl == requestedMainFrameUrl)
+                    if (isCurrentMainFrame && response != null && response.statusCode >= 400) {
                         mainFrameLoadFailed = true
-                        failedMainFrameUrl = request.url.toString()
+                        failedMainFrameUrl = requestUrl ?: requestedMainFrameUrl
                         status.text = "Page could not be loaded"
                     }
                 }
@@ -716,6 +727,7 @@ class MainActivity : Activity() {
         }
         mainFrameLoadFailed = false
         failedMainFrameUrl = null
+        requestedMainFrameUrl = target
         status.text = "Loading…"
         webView.loadUrl(target)
         recordingWebView?.loadUrl(target)
