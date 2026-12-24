@@ -446,7 +446,7 @@ class SnapshotsSmokeTest {
             assertTrue("Desktop switch should finish",
                 device.wait(Until.hasObject(By.text("Desktop view · 1366px viewport · Ready")), 20_000))
             assertEquals("Desktop switch must preserve the page URL", originalUrl, currentWebUrl())
-            assertEquals("Desktop switch must retain a 1366px viewport", "1366", pageJs("String(window.innerWidth)"))
+            assertEquals("Desktop switch must retain a 1366px viewport", "1366", pageJs("window.innerWidth"))
 
             clickText(device, "Mobile")
             assertTrue("Mobile switch should finish",
@@ -514,7 +514,7 @@ class SnapshotsSmokeTest {
                 }
             }
             verifyRecordingViewport("Desktop", "1366")
-            verifyRecordingViewport("Mobile", pageJs("String(window.innerWidth)").trim('"'))
+            verifyRecordingViewport("Mobile", pageJs("window.innerWidth").trim('"'))
         }
     }
 
