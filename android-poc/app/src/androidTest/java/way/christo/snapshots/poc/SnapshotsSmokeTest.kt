@@ -109,6 +109,16 @@ class SnapshotsSmokeTest {
         return result.get() == true
     }
 
+    private fun webHistoryInfo(): String {
+        val web = privateField("webView") as android.webkit.WebView
+        val result = AtomicReference<String>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val list = web.copyBackForwardList()
+            result.set("canGoBack=\${web.canGoBack()}, size=\${list.size}, index=\${list.currentIndex}, current=\${list.currentItem?.url}")
+        }
+        return result.get() ?: "history unavailable"
+    }
+
     private fun clickText(device: UiDevice, text: String, timeoutMs: Long = 8_000) {
         val deadline = System.currentTimeMillis() + timeoutMs
         do {
@@ -260,7 +270,7 @@ class SnapshotsSmokeTest {
                 device.findObject(By.clazz("android.widget.EditText")).text.contains("/second"))
 
             clickText(device, "Back")
-            assertTrue("WebView should have a real back-history entry before Back", webCanGoBack())
+            assertTrue("WebView should have a real back-history entry before Back; JS history=${pageJs("history.length")}, URL=${pageJs("location.href")}, native=${webHistoryInfo()}", webCanGoBack())
             assertTrue("Browser Back should restore first fixture page",
                 waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_HOME')", 20_000))
             assertTrue("Address should return to the first fixture URL after Back",
