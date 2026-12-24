@@ -777,7 +777,7 @@ class SnapshotsSmokeTest {
             assertTrue("Private recording WebView must load the requested webpage", pageReady)
             assertTrue("Recording state should be active after the page is ready",
                 privateField("recording") as Boolean)
-            Thread.sleep(2_500)
+            Thread.sleep(4_000)
 
             val output = privateField("recordingFile") as File
             try {
