@@ -1859,18 +1859,22 @@ class SnapshotsSmokeTest {
             assertTrue("Home launcher should appear after backgrounding",
                 device.wait(Until.hasObject(By.pkg("com.android.launcher3")), 8_000) ||
                     device.wait(Until.hasObject(By.pkg("com.google.android.apps.nexuslauncher")), 2_000))
-            // Reopen the existing task from Android Recents. Starting the launcher
-            // intent with CLEAR_TOP creates a fresh home screen and does not test
-            // foreground resume of the existing browser activity.
-            device.pressRecentApps()
+            // Confirm Android retained the task, then bring that same task forward.
+            // UiAutomator's pressEnter() does not reliably activate the selected
+            // Recents card across launcher/API combinations; use REORDER_TO_FRONT
+            // (not CLEAR_TASK/CLEAR_TOP) to resume the existing Activity instance.
+            val packageName = InstrumentationRegistry.getInstrumentation().targetContext.packageName
             val recentTasks = device.executeShellCommand("dumpsys activity recents")
             assertTrue(
-                "Snapshots task should remain in Android Recents; recent task dump did not contain ${InstrumentationRegistry.getInstrumentation().targetContext.packageName}",
-                recentTasks.contains(InstrumentationRegistry.getInstrumentation().targetContext.packageName)
+                "Snapshots task should remain in Android Recents; recent task dump did not contain $packageName",
+                recentTasks.contains(packageName)
             )
-            // The current task is the focused card in the overview; selecting it
-            // with Enter avoids depending on launcher-specific accessibility labels.
-            device.pressEnter()
+            val launchIntent = InstrumentationRegistry.getInstrumentation().targetContext
+                .packageManager.getLaunchIntentForPackage(packageName)
+            assertNotNull("Snapshots launch intent must remain available", launchIntent)
+            launchIntent!!.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            InstrumentationRegistry.getInstrumentation().targetContext.startActivity(launchIntent)
             assertTrue("Browser controls must remain available after foreground return",
                 device.wait(Until.hasObject(By.text("Snap")), 15_000))
 
