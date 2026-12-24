@@ -734,6 +734,95 @@ class SnapshotsSmokeTest {
     }
 
     @Test
+    fun imageViewerRendersPinchZoomPanAndDoubleTapResetAcrossApiLevels() {
+        val device = launchSnapshots()
+        openBrowser(device)
+        val activity = activeActivity()
+        val outputMethod = MainActivity::class.java.getDeclaredMethod("outputDirectory", String::class.java).apply { isAccessible = true }
+        val directory = outputMethod.invoke(activity, "image") as File
+        directory.mkdirs()
+        directory.listFiles()?.forEach { it.delete() }
+        val imageFile = File(directory, "group7-viewer-${System.currentTimeMillis()}.png")
+        val bitmap = android.graphics.Bitmap.createBitmap(1600, 1200, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = android.graphics.Canvas(bitmap)
+            canvas.drawColor(android.graphics.Color.WHITE)
+            val paint = android.graphics.Paint().apply { isAntiAlias = false }
+            paint.color = android.graphics.Color.RED
+            canvas.drawRect(0f, 0f, 800f, 600f, paint)
+            paint.color = android.graphics.Color.GREEN
+            canvas.drawRect(800f, 0f, 1600f, 600f, paint)
+            paint.color = android.graphics.Color.BLUE
+            canvas.drawRect(0f, 600f, 800f, 1200f, paint)
+            paint.color = android.graphics.Color.YELLOW
+            canvas.drawRect(800f, 600f, 1600f, 1200f, paint)
+            FileOutputStream(imageFile).use {
+                assertTrue("Large quadrant test image should encode", bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally { bitmap.recycle() }
+
+        try {
+            clickText(device, "Captures")
+            assertTrue("Gallery should contain the viewer fixture", device.wait(Until.hasObject(By.text("1 saved items")), 8_000))
+            clickText(device, imageFile.nameWithoutExtension)
+            assertTrue("Image viewer dialog should open with the selected filename", device.wait(Until.hasObject(By.text(imageFile.name),), 8_000))
+            val viewer = AtomicReference<android.widget.ImageView?>()
+            val fitValues = AtomicReference<FloatArray?>()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val view = MainActivity::class.java.getDeclaredField("activeImageViewer").apply { isAccessible = true }.get(activeActivity()) as? android.widget.ImageView
+                viewer.set(view)
+                assertNotNull("Image viewer must expose its rendered image surface", view)
+                assertNotNull("Viewer must decode the selected PNG", view?.drawable)
+                assertEquals("Viewer must retain source image width", 1600, view?.drawable?.intrinsicWidth)
+                assertEquals("Viewer must retain source image height", 1200, view?.drawable?.intrinsicHeight)
+                assertTrue("Viewer image must be laid out before gestures", (view?.width ?: 0) > 0 && (view?.height ?: 0) > 0)
+                fitValues.set(FloatArray(9).also { view!!.imageMatrix.getValues(it) })
+            }
+            val image = viewer.get()!!
+            val fit = fitValues.get()!!
+            assertTrue("Image should initially fit inside viewer", fit[android.graphics.Matrix.MSCALE_X] > 0f && fit[android.graphics.Matrix.MSCALE_X] < 1f)
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val downTime = android.os.SystemClock.uptimeMillis()
+            fun send(action: Int, elapsed: Long, points: List<Pair<Float, Float>>) {
+                val properties = Array(points.size) { index -> android.view.MotionEvent.PointerProperties().apply { id = index; toolType = android.view.MotionEvent.TOOL_TYPE_FINGER } }
+                val coordinates = Array(points.size) { index -> android.view.MotionEvent.PointerCoords().apply { x = points[index].first; y = points[index].second; pressure = 1f; size = 1f } }
+                val event = android.view.MotionEvent.obtain(downTime, downTime + elapsed, action, points.size, properties, coordinates, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN)
+                try { instrumentation.runOnMainSync { image.dispatchTouchEvent(event) } } finally { event.recycle() }
+            }
+            val cx = image.width / 2f
+            val cy = image.height / 2f
+            send(android.view.MotionEvent.ACTION_DOWN, 0, listOf(cx - 100f to cy))
+            send(android.view.MotionEvent.ACTION_POINTER_DOWN or (1 shl android.view.MotionEvent.ACTION_POINTER_INDEX_SHIFT), 20, listOf(cx - 100f to cy, cx + 100f to cy))
+            send(android.view.MotionEvent.ACTION_MOVE, 60, listOf(cx - 200f to cy, cx + 200f to cy))
+            send(android.view.MotionEvent.ACTION_POINTER_UP or (1 shl android.view.MotionEvent.ACTION_POINTER_INDEX_SHIFT), 80, listOf(cx - 200f to cy, cx + 200f to cy))
+            send(android.view.MotionEvent.ACTION_UP, 100, listOf(cx - 200f to cy))
+            val zoomValues = AtomicReference<FloatArray>()
+            instrumentation.runOnMainSync { zoomValues.set(FloatArray(9).also { image.imageMatrix.getValues(it) }) }
+            assertTrue("Pinch-out should enlarge image; fit=${fit[android.graphics.Matrix.MSCALE_X]} zoom=${zoomValues.get()[android.graphics.Matrix.MSCALE_X]}", zoomValues.get()[android.graphics.Matrix.MSCALE_X] > fit[android.graphics.Matrix.MSCALE_X] * 1.5f)
+            val beforePan = zoomValues.get()
+            send(android.view.MotionEvent.ACTION_DOWN, 200, listOf(cx to cy))
+            send(android.view.MotionEvent.ACTION_MOVE, 240, listOf(cx + 90f to cy + 70f))
+            send(android.view.MotionEvent.ACTION_UP, 260, listOf(cx + 90f to cy + 70f))
+            val afterPan = AtomicReference<FloatArray>()
+            instrumentation.runOnMainSync { afterPan.set(FloatArray(9).also { image.imageMatrix.getValues(it) }) }
+            assertTrue("Pan should change horizontal image translation", kotlin.math.abs(afterPan.get()[android.graphics.Matrix.MTRANS_X] - beforePan[android.graphics.Matrix.MTRANS_X]) > 20f)
+            assertTrue("Pan should change vertical image translation", kotlin.math.abs(afterPan.get()[android.graphics.Matrix.MTRANS_Y] - beforePan[android.graphics.Matrix.MTRANS_Y]) > 20f)
+            send(android.view.MotionEvent.ACTION_DOWN, 400, listOf(cx to cy))
+            send(android.view.MotionEvent.ACTION_UP, 430, listOf(cx to cy))
+            send(android.view.MotionEvent.ACTION_DOWN, 500, listOf(cx to cy))
+            send(android.view.MotionEvent.ACTION_UP, 530, listOf(cx to cy))
+            val reset = AtomicReference<FloatArray>()
+            instrumentation.runOnMainSync { reset.set(FloatArray(9).also { image.imageMatrix.getValues(it) }) }
+            assertTrue("Double-tap should restore fitted scale", kotlin.math.abs(reset.get()[android.graphics.Matrix.MSCALE_X] - fit[android.graphics.Matrix.MSCALE_X]) < 0.02f)
+            assertTrue("Double-tap should restore fitted horizontal position", kotlin.math.abs(reset.get()[android.graphics.Matrix.MTRANS_X] - fit[android.graphics.Matrix.MTRANS_X]) < 2f)
+            assertTrue("Double-tap should restore fitted vertical position", kotlin.math.abs(reset.get()[android.graphics.Matrix.MTRANS_Y] - fit[android.graphics.Matrix.MTRANS_Y]) < 2f)
+            clickText(device, "Close")
+            assertTrue("Closing viewer should return to gallery", device.wait(Until.hasObject(By.text("Your captures")), 5_000))
+            assertTrue("Viewer reference should clear when dialog closes", privateField("activeImageViewer") == null)
+        } finally { imageFile.delete() }
+    }
+
+    @Test
     fun captureGalleryShowsRealImageAndVideoThumbnailsAndScrolls() {
         val device = launchSnapshots()
         openBrowser(device)
