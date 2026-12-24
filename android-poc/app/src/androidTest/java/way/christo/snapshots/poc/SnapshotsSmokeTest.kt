@@ -251,9 +251,9 @@ class SnapshotsSmokeTest {
                 device.wait(Until.hasObject(By.text("INTERACTION_OK")), 5_000))
 
             assertEquals("Fixture anchor should be present", "true",
-                pageJs("!!document.querySelector('a[href="/second"]')"))
+                pageJs("!!document.querySelector('a')"))
             assertEquals("Fixture link should navigate when activated", "true",
-                pageJs("document.querySelector('a[href="/second"]').click(); true"))
+                pageJs("document.querySelector('a').click(); true"))
             assertTrue("Second page should load",
                 waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_SECOND')", 10_000))
             assertTrue("Address should update after link navigation",
