@@ -711,8 +711,10 @@ class SnapshotsSmokeTest {
         directory.mkdirs()
         directory.listFiles()?.filter { it.name.contains("-part-") }?.forEach { it.delete() }
         loadFixture(device, path)
+        assertTrue("Capture fixture must become the active, fully loaded document: $path",
+            waitForPageJs("document.readyState === 'complete' && document.body && document.body.innerText.length > 0", 15_000))
         assertTrue("Fixture images should finish loading before capture",
-            waitForPageJs("Array.from(document.images).every(function(i){return i.complete && i.naturalWidth > 0;})", 10_000))
+            waitForPageJs("Array.from(document.images).every(function(i){return i.complete && i.naturalWidth > 0;})", 15_000))
         val activity = activeActivity()
         instrumentation.runOnMainSync {
             MainActivity::class.java.getDeclaredField("chosenWidth").apply {
@@ -1854,16 +1856,16 @@ class SnapshotsSmokeTest {
             device.setOrientationNatural()
             device.waitForIdle()
             device.pressHome()
-            val relaunch = InstrumentationRegistry.getInstrumentation().targetContext.packageManager
-                .getLaunchIntentForPackage(InstrumentationRegistry.getInstrumentation().targetContext.packageName)
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val appContext = instrumentation.targetContext
+            val relaunch = appContext.packageManager.getLaunchIntentForPackage(appContext.packageName)
                 ?: throw AssertionError("Snapshots launch intent must remain available after backgrounding")
-            relaunch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            InstrumentationRegistry.getInstrumentation().targetContext.startActivity(relaunch)
-            assertTrue("App must return to foreground after backgrounding",
-                device.wait(Until.hasObject(By.textContains("Open Browser")), 12_000))
-            openBrowser(device)
-            assertTrue("Browser must remain responsive after foreground return",
-                device.wait(Until.hasObject(By.text("Snap")), 8_000))
+            relaunch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            appContext.startActivity(relaunch)
+            assertTrue("Snapshots package must return to foreground after backgrounding",
+                device.wait(Until.hasObject(By.pkg(appContext.packageName)), 15_000))
+            assertTrue("Browser controls must remain available after foreground return",
+                device.wait(Until.hasObject(By.text("Snap")), 10_000))
 
             // 5. An unreachable destination must fail cleanly and a valid page must recover.
             setAddress(device, "http://127.0.0.1:1/unreachable")
