@@ -460,7 +460,7 @@ class SnapshotsSmokeTest {
             val zoomSupported = AtomicReference<Boolean>()
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 initialScale.set(web.scale)
-                zoomSupported.set(web.settings.supportZoom && web.settings.builtInZoomControls)
+                zoomSupported.set(web.settings.supportZoom() && web.settings.builtInZoomControls)
                 web.zoomIn()
             }
             Thread.sleep(350)
