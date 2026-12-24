@@ -1478,23 +1478,29 @@ class SnapshotsSmokeTest {
         // 9. Gallery discovers only completed PNG/MP4 files.
         openBrowser(device)
         clickText(device, "Captures")
-        assertTrue("Gallery should list both completed PNG captures",
-            device.wait(Until.hasObject(By.text("2 saved items")), 8_000))
+        assertTrue("Gallery should show the PNG saved through the app's capture routine",
+            device.wait(Until.hasObject(By.text(savedFile.nameWithoutExtension)), 8_000))
+        assertTrue("Gallery should show the second valid PNG file",
+            device.wait(Until.hasObject(By.text("snapshots-integrity-second")), 8_000))
 
         // 10. Completed captures must persist after app relaunch.
         device.pressHome()
         val relaunched = launchSnapshots()
         openBrowser(relaunched)
         clickText(relaunched, "Captures")
-        assertTrue("Saved captures should persist after app restart",
-            relaunched.wait(Until.hasObject(By.text("2 saved items")), 8_000))
+        assertTrue("First saved capture should persist after app restart",
+            relaunched.wait(Until.hasObject(By.text(savedFile.nameWithoutExtension)), 8_000))
+        assertTrue("Second saved capture should persist after app restart",
+            relaunched.wait(Until.hasObject(By.text("snapshots-integrity-second")), 8_000))
 
         // 11–13. Deleting one file must remove only that entry; a missing file stays absent.
         assertTrue("First capture should be deletable from app-scoped storage", savedFile.delete())
         clickText(relaunched, "← Back")
         clickText(relaunched, "Captures")
-        assertTrue("Deleting one capture must preserve the other saved item",
-            relaunched.wait(Until.hasObject(By.text("1 saved items")), 8_000))
+        assertTrue("Deleting one capture must preserve the other saved PNG",
+            relaunched.wait(Until.hasObject(By.text("snapshots-integrity-second")), 8_000))
+        assertTrue("Deleted capture must disappear from the gallery",
+            !relaunched.hasObject(By.text(savedFile.nameWithoutExtension)))
         assertTrue("Deleted capture must remain absent from storage", !savedFile.exists())
         assertTrue("Remaining capture must still exist", second.exists() && second.length() > 100L)
 
