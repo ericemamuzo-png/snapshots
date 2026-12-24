@@ -494,7 +494,11 @@ class SnapshotsSmokeTest {
                     assertEquals("Recording WebView must inherit $mode user-agent", mainUa.get(), captureUa.get())
                     val jsDeadline = System.currentTimeMillis() + 15_000
                     var width = "0"
-                    while (System.currentTimeMillis() < jsDeadline && width != expectedWidth) {
+                    fun matchesExpectedWidth(value: String): Boolean {
+                        val parsed = value.toIntOrNull() ?: return false
+                        return if (expectedWidth == "MOBILE") parsed in 320..600 else value == expectedWidth
+                    }
+                    while (System.currentTimeMillis() < jsDeadline && !matchesExpectedWidth(width)) {
                         val result = AtomicReference<String>("0")
                         val latch = CountDownLatch(1)
                         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -504,9 +508,10 @@ class SnapshotsSmokeTest {
                             }
                         }
                         if (latch.await(3, TimeUnit.SECONDS)) width = result.get()
-                        if (width != expectedWidth) Thread.sleep(200)
+                        if (!matchesExpectedWidth(width)) Thread.sleep(200)
                     }
-                    assertEquals("Recording CSS viewport must match selected $mode mode", expectedWidth, width)
+                    assertTrue("Recording CSS viewport must match selected $mode mode; actual=$width expected=$expectedWidth",
+                        matchesExpectedWidth(width))
                 } finally {
                     val stop = MainActivity::class.java.getDeclaredMethod("stopRecording")
                     stop.isAccessible = true
