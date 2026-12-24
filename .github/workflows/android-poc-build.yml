@@ -84,7 +84,7 @@ jobs:
           profile: pixel_2
           disable-linux-hw-accel: false
           script: |
-            bash -c 'cd android-poc || exit 1; gradle connectedDebugAndroidTest --stacktrace; test_exit=$?; mkdir -p app/build/diagnostics/full-page-captures; adb pull /sdcard/Android/data/way.christo.snapshots.poc/files/Pictures/Snapshots app/build/diagnostics/full-page-captures/Snapshots || true; exit $test_exit'
+            bash -c 'cd android-poc || exit 1; gradle connectedDebugAndroidTest --stacktrace; test_exit=$?; mkdir -p app/build/diagnostics/full-page-captures app/build/diagnostics/recordings; adb pull /sdcard/Android/data/way.christo.snapshots.poc/files/Pictures/Snapshots app/build/diagnostics/full-page-captures/Snapshots || true; adb pull /sdcard/Android/data/way.christo.snapshots.poc/files/Movies/Snapshots app/build/diagnostics/recordings/Snapshots || adb pull /storage/emulated/0/Android/data/way.christo.snapshots.poc/files/Movies/Snapshots app/build/diagnostics/recordings/Snapshots || true; exit $test_exit'
       - name: Upload instrumentation reports
         if: always()
         uses: actions/upload-artifact@v4
