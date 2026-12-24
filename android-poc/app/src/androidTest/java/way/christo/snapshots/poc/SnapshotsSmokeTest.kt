@@ -457,6 +457,79 @@ class SnapshotsSmokeTest {
                 atRightBoundary.get() == true && canScrollLeft.get() == true)
         }
     }
+    @Test
+    fun drawerNavigationAndSystemBackRemainStableAcrossAllSections() {
+        val device = launchSnapshots()
+        val destinations = listOf(
+            "Browser" to "Snap",
+            "Captures" to "Your captures",
+            "Settings" to "Appearance",
+            "FAQ" to "FAQ",
+            "About" to "About",
+            "Support" to "Support"
+        )
+        repeat(2) {
+            for ((destination, expected) in destinations) {
+                visit(device, destination, expected)
+                device.pressBack()
+                assertTrue("System Back from $destination should return to Home",
+                    device.wait(Until.hasObject(By.text("SNAPSHOTS")), 8_000))
+            }
+        }
+        // Verify the drawer can be opened again after repeated section changes.
+        clickText(device, "☰")
+        assertTrue("Drawer should still expose Browser after repeated navigation",
+            device.wait(Until.hasObject(By.text("Browser")), 5_000))
+        clickText(device, "Browser")
+        assertTrue("Browser should reopen after repeated drawer navigation",
+            device.wait(Until.hasObject(By.text("Snap")), 8_000))
+        device.pressBack()
+        assertTrue("Browser Back should return Home when no page history exists",
+            device.wait(Until.hasObject(By.text("SNAPSHOTS")), 8_000))
+    }
+
+    @Test
+    fun browserRecoversFromErrorsAndRapidNavigationWithoutStaleStatus() {
+        FixtureServer().use { server ->
+            val device = launchSnapshots()
+            openBrowser(device)
+
+            // Start a deliberately slow response, then replace it with a fast
+            // destination. A late callback from the old request must not win.
+            setAddress(device, server.url("/slow"))
+            clickText(device, "Go")
+            Thread.sleep(120)
+            setAddress(device, server.url("/second"))
+            clickText(device, "Go")
+            assertTrue("Fast destination should replace the slow in-flight request",
+                waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_SECOND')", 15_000))
+            assertTrue("Fast destination should report Ready",
+                waitForStatusContains("Ready", 10_000))
+            Thread.sleep(1_500)
+            assertTrue("Late completion from the slow request must not overwrite the active URL or status; status=${currentStatus()}, url=${pageJs("location.href")}",
+                currentStatus().contains("Ready") && pageJs("location.href").contains("/second"))
+
+            clickText(device, "Reload")
+            assertTrue("Reload after rapid navigation should preserve the active page",
+                waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_SECOND')", 10_000))
+            assertTrue("Reload after rapid navigation should finish Ready", waitForStatusContains("Ready", 10_000))
+
+            setAddress(device, server.url("/missing"))
+            clickText(device, "Go")
+            assertTrue("HTTP 404 should produce the browser error state",
+                waitForStatus("Page could not be loaded", 10_000))
+
+            // A valid page after an HTTP error must recover without retaining
+            // the previous error state.
+            setAddress(device, server.url("/"))
+            clickText(device, "Go")
+            assertTrue("Browser should recover and render a valid page after HTTP 404",
+                waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_HOME')", 15_000))
+            assertTrue("Successful recovery should clear the previous error state",
+                waitForStatusContains("Ready", 10_000))
+        }
+    }
+
     private class FixtureServer : AutoCloseable {
         private val server = ServerSocket(0)
         @Volatile private var running = true
@@ -493,6 +566,10 @@ class SnapshotsSmokeTest {
                     return
                 }
                 val body = when (path) {
+                    "/slow" -> {
+                        Thread.sleep(1_200)
+                        """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><h1>SNAPSHOTS_FIXTURE_SLOW</h1></body></html>"""
+                    }
                     "/second" -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><h1>SNAPSHOTS_FIXTURE_SECOND</h1><p>Second deterministic page.</p></body></html>"""
                     "/interactive" -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}#wide{width:1800px;height:160px;background:#eee}</style></head><body><h1>INTERACTIVE_FIXTURE</h1><form onsubmit="event.preventDefault();document.getElementById('form-result').textContent='FORM_OK:'+this.message.value"><input name="message"><button type="submit">Submit fixture</button></form><p id="form-result">FORM_WAITING</p><div id="wide">WIDE_CONTENT_END</div></body></html>"""
                     "/long" -> buildString {
