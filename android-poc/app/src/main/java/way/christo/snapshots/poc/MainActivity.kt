@@ -69,6 +69,7 @@ class MainActivity : Activity() {
     private var targetViewportHeight = 0
     private var mobileUserAgent = ""
     private var mainFrameLoadFailed = false
+    private var failedMainFrameUrl: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -248,14 +249,20 @@ class MainActivity : Activity() {
             overScrollMode = View.OVER_SCROLL_NEVER
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                    mainFrameLoadFailed = false
+                    // Some WebView versions emit a follow-up start for their internal error page.
+                    // Only a different HTTP(S) destination clears the previous navigation failure.
+                    if (!url.isNullOrBlank() &&
+                        (url.startsWith("http://") || url.startsWith("https://")) &&
+                        url != failedMainFrameUrl) {
+                        mainFrameLoadFailed = false
+                        failedMainFrameUrl = null
+                    }
                     status.text = "Loading website…"
                 }
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (!url.isNullOrBlank()) address.setText(url)
-                    // WebView can finish a failed main-frame navigation after its error callback.
-                    // Preserve the failure state instead of overwriting it with a false Ready state.
-                    if (mainFrameLoadFailed) return
+                    // A failed destination must not be reported Ready by a later finish callback.
+                    if (mainFrameLoadFailed && (failedMainFrameUrl.isNullOrBlank() || failedMainFrameUrl == url)) return
                     applyViewportLayout()
                     enforceDesktopViewport(webView) {
                         // Give the viewport meta change time to trigger a responsive relayout.
@@ -271,12 +278,14 @@ class MainActivity : Activity() {
                 override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
                     if (request?.isForMainFrame == true) {
                         mainFrameLoadFailed = true
+                        failedMainFrameUrl = request.url.toString()
                         status.text = "Page could not be loaded"
                     }
                 }
                 override fun onReceivedHttpError(view: WebView?, request: android.webkit.WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
                     if (request?.isForMainFrame == true && response != null && response.statusCode >= 400) {
                         mainFrameLoadFailed = true
+                        failedMainFrameUrl = request.url.toString()
                         status.text = "Page could not be loaded"
                     }
                 }
@@ -703,6 +712,7 @@ class MainActivity : Activity() {
             else -> "https://www.google.com/search?q=" + android.net.Uri.encode(value)
         }
         mainFrameLoadFailed = false
+        failedMainFrameUrl = null
         status.text = "Loading…"
         webView.loadUrl(target)
         recordingWebView?.loadUrl(target)
