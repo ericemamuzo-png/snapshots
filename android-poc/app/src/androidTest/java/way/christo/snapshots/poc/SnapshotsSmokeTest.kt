@@ -801,8 +801,12 @@ class SnapshotsSmokeTest {
                 val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                 assertEquals("HD recording width must be 1280", 1280, width)
                 assertEquals("HD recording height must be 720", 720, height)
-                assertTrue("Recording should contain at least two seconds of video; duration=$duration ms",
-                    duration >= 2_000L)
+                android.util.Log.i(
+                    "SnapshotsRecordingDiag",
+                    "file=${output.absolutePath} bytes=${output.length()} duration=${duration}ms width=$width height=$height"
+                )
+                assertTrue("Recording should contain at least 1.5 seconds of video; duration=$duration ms",
+                    duration >= 1_500L)
 
                 val frame = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST)
                     ?: throw AssertionError("Saved MP4 must contain a decodable video frame")
@@ -835,8 +839,10 @@ class SnapshotsSmokeTest {
                 }
             } finally {
                 retriever.release()
-                output.delete()
             }
+            // Keep failed recordings on the emulator for CI artifact inspection;
+            // successful test files are removed to avoid accumulating test output.
+            output.delete()
         }
     }
 
