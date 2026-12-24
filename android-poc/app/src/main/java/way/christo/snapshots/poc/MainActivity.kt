@@ -769,6 +769,11 @@ class MainActivity : Activity() {
             }
         })
         val doubleTap = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            // GestureDetector otherwise returns false for ACTION_DOWN by default.
+            // A View.OnTouchListener that returns false there may stop receiving the
+            // remaining events, making double-tap seeking unreliable across Android versions.
+            override fun onDown(e: MotionEvent): Boolean = true
+
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 if (!wasPrepared) return true
                 if (e.x < player.width / 2f) {
@@ -779,7 +784,10 @@ class MainActivity : Activity() {
                 return true
             }
         })
-        player.setOnTouchListener { _, event -> doubleTap.onTouchEvent(event) }
+        player.setOnTouchListener { _, event ->
+            doubleTap.onTouchEvent(event)
+            true
+        }
         player.setOnErrorListener { _, _, _ ->
             wasPrepared = false
             errorLabel.visibility = View.VISIBLE
