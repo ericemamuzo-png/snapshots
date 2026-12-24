@@ -700,6 +700,105 @@ class SnapshotsSmokeTest {
         }
     }
 
+    private fun captureFullPageFixture(device: UiDevice, path: String): List<File> {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val directory = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "Snapshots")
+        directory.mkdirs()
+        directory.listFiles()?.filter { it.name.contains("-part-") }?.forEach { it.delete() }
+        loadFixture(device, path)
+        instrumentation.runOnMainSync {
+            val activity = activeActivity()
+            MainActivity::class.java.getDeclaredField("chosenWidth").apply {
+                isAccessible = true
+                setInt(activity, 1280)
+            }
+            MainActivity::class.java.getDeclaredField("chosenHeight").apply {
+                isAccessible = true
+                setInt(activity, 720)
+            }
+            MainActivity::class.java.getDeclaredMethod("saveFullPageSnapshot").apply {
+                isAccessible = true
+                invoke(activity)
+            }
+        }
+        assertTrue("Full-page capture should finish for $path; status=${currentStatus()}",
+            waitForStatusContains("Saved", 45_000))
+        val files = directory.listFiles()?.filter { it.name.contains("-part-") }?.sortedBy { it.name } ?: emptyList()
+        assertTrue("Full-page capture should produce PNG segments for $path", files.isNotEmpty())
+        return files
+    }
+
+    @Test
+    fun fullPageCaptureMeasuresShortMediumAndLongDocumentsAccurately() {
+        val device = launchSnapshots()
+        openBrowser(device)
+        FixtureServer().use { server ->
+            val cases = listOf(
+                "/capture-short" to 2,
+                "/capture-medium" to 2,
+                "/capture-long" to 2
+            )
+            for ((path, minimumSegments) in cases) {
+                val files = captureFullPageFixture(device, server.url(path))
+                assertTrue("$path should produce multiple segments", files.size >= minimumSegments)
+                files.forEach { file ->
+                    val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                    assertNotNull("$path segment must decode: ${file.name}", bitmap)
+                    assertEquals("Segment width should remain HD", 1280, bitmap!!.width)
+                    assertTrue("Segment height must be positive and no taller than HD", bitmap.height in 1..720)
+                    bitmap.recycle()
+                    assertTrue("PNG segment must not be empty", file.length() > 1_000)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun fullPageSegmentsCoverTheBottomWithoutDuplicatingTheLastViewport() {
+        val device = launchSnapshots()
+        openBrowser(device)
+        FixtureServer().use { server ->
+            val files = captureFullPageFixture(device, server.url("/capture-long"))
+            val last = android.graphics.BitmapFactory.decodeFile(files.last().absolutePath)
+            assertNotNull("Final segment must decode", last)
+            assertTrue(
+                "Final segment must crop the repeated viewport area instead of duplicating it; final height=${last!!.height}",
+                last.height < 720
+            )
+            files.dropLast(1).forEach { file ->
+                val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                assertNotNull("Intermediate segment must decode", bitmap)
+                assertEquals("Intermediate segments should retain full height", 720, bitmap!!.height)
+                bitmap.recycle()
+            }
+            last.recycle()
+            assertTrue("Browser scroll position should be restored after capture",
+                pageJs("(window.scrollY || document.documentElement.scrollTop) === 0") == "true")
+        }
+    }
+
+    @Test
+    fun fullPageCapturePreservesImageAndBackgroundRenderingInValidPngFiles() {
+        val device = launchSnapshots()
+        openBrowser(device)
+        FixtureServer().use { server ->
+            val files = captureFullPageFixture(device, server.url("/capture-quality"))
+            assertTrue("Quality fixture should produce at least one segment", files.isNotEmpty())
+            files.forEach { file ->
+                val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                assertNotNull("Saved PNG must be decodable: ${file.name}", bitmap)
+                assertEquals(1280, bitmap!!.width)
+                assertTrue(bitmap.height > 0)
+                val center = bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)
+                assertTrue("Rendered content should not be entirely blank white",
+                    center != android.graphics.Color.WHITE)
+                bitmap.recycle()
+                assertTrue("PNG file size should reflect rendered content", file.length() > 2_000)
+            }
+        }
+    }
+
     private class FixtureServer : AutoCloseable {
         private val server = ServerSocket(0)
         @Volatile private var running = true
@@ -748,6 +847,10 @@ class SnapshotsSmokeTest {
                         for (i in 1..5) append("<section>LONG_PAGE_SECTION_$i</section>")
                         append("<section>LONG_PAGE_BOTTOM</section></body></html>")
                     }
+                    "/capture-short" -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0}main{height:1350px;background:linear-gradient(to bottom,#ff0000 0 33.33%,#00aa00 33.33% 66.66%,#0000ff 66.66% 100%);font:28px sans-serif}</style></head><body><main>CAPTURE_SHORT_TOP_MIDDLE_BOTTOM</main></body></html>"""
+                    "/capture-medium" -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0}main{height:5200px;background:repeating-linear-gradient(to bottom,#f00 0 650px,#0a0 650px 1300px,#00f 1300px 1950px);font:28px sans-serif}</style></head><body><main>CAPTURE_MEDIUM_TOP_MIDDLE_BOTTOM</main></body></html>"""
+                    "/capture-long" -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0}main{height:18000px;background:repeating-linear-gradient(to bottom,#f00 0 600px,#0a0 600px 1200px,#00f 1200px 1800px);font:28px sans-serif}</style></head><body><main>CAPTURE_LONG_TOP_MIDDLE_BOTTOM</main></body></html>"""
+                    "/capture-quality" -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0}main{height:1500px;background:linear-gradient(135deg,#f2c14e,#2e86ab);font:30px sans-serif;padding:30px;box-sizing:border-box}img{width:280px;height:180px;display:block}</style></head><body><main>QUALITY_CAPTURE_FIXTURE<img alt="embedded image" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='280' height='180'%3E%3Crect width='280' height='180' fill='%23ff00ff'/%3E%3C/svg%3E"></main></body></html>"""
                     else -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Snapshots Fixture</title></head><body><h1>SNAPSHOTS_FIXTURE_HOME</h1><a href="/second">Open second fixture page</a><p>Known local test content.</p><button onclick="document.getElementById('result').textContent='INTERACTION_OK'">Test page interaction</button><p id="result">INTERACTION_WAITING</p></body></html>"""
                 }
                 send(client.getOutputStream(), "200 OK", "text/html; charset=utf-8", body)
