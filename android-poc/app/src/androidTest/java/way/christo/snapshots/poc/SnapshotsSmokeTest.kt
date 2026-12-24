@@ -713,8 +713,11 @@ class SnapshotsSmokeTest {
         loadFixture(device, path)
         assertTrue("Capture fixture must become the active, fully loaded document: $path",
             waitForPageJs("document.readyState === 'complete' && document.body && document.body.innerText.length > 0", 15_000))
+        // CSS-only capture fixtures have no image requests to wait for. On newer
+        // WebView versions, querying image readiness while the document is settling
+        // can otherwise time out even though the page is fully rendered.
         assertTrue("Fixture images should finish loading before capture",
-            waitForPageJs("Array.from(document.images).every(function(i){return i.complete && i.naturalWidth > 0;})", 15_000))
+            waitForPageJs("document.images.length === 0 || Array.from(document.images).every(function(i){return i.complete && i.naturalWidth > 0;})", 15_000))
         val activity = activeActivity()
         instrumentation.runOnMainSync {
             MainActivity::class.java.getDeclaredField("chosenWidth").apply {
@@ -1856,16 +1859,20 @@ class SnapshotsSmokeTest {
             device.setOrientationNatural()
             device.waitForIdle()
             device.pressHome()
-            val instrumentation = InstrumentationRegistry.getInstrumentation()
-            val appContext = instrumentation.targetContext
-            val relaunch = appContext.packageManager.getLaunchIntentForPackage(appContext.packageName)
-                ?: throw AssertionError("Snapshots launch intent must remain available after backgrounding")
-            relaunch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            appContext.startActivity(relaunch)
-            assertTrue("Snapshots package must return to foreground after backgrounding",
-                device.wait(Until.hasObject(By.pkg(appContext.packageName)), 15_000))
+            assertTrue("Home launcher should appear after backgrounding",
+                device.wait(Until.hasObject(By.pkg("com.android.launcher3")), 8_000) ||
+                    device.wait(Until.hasObject(By.pkg("com.google.android.apps.nexuslauncher")), 2_000))
+            // Reopen the existing task from Android Recents. Starting the launcher
+            // intent with CLEAR_TOP creates a fresh home screen and does not test
+            // foreground resume of the existing browser activity.
+            device.pressRecentApps()
+            assertTrue("Snapshots task should remain available in Android Recents",
+                device.wait(Until.hasObject(By.text("SNAPSHOTS")), 10_000))
+            val recentTask = device.findObject(By.text("SNAPSHOTS"))
+            assertNotNull("Snapshots recent task card should be selectable", recentTask)
+            recentTask!!.click()
             assertTrue("Browser controls must remain available after foreground return",
-                device.wait(Until.hasObject(By.text("Snap")), 10_000))
+                device.wait(Until.hasObject(By.text("Snap")), 15_000))
 
             // 5. An unreachable destination must fail cleanly and a valid page must recover.
             setAddress(device, "http://127.0.0.1:1/unreachable")
