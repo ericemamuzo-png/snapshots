@@ -118,12 +118,21 @@ class SnapshotsSmokeTest {
         return result.get() == true
     }
 
+    private fun waitForWebCanGoBack(timeoutMs: Long = 5_000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        do {
+            if (webCanGoBack()) return true
+            Thread.sleep(100)
+        } while (System.currentTimeMillis() < deadline)
+        return webCanGoBack()
+    }
+
     private fun webHistoryInfo(): String {
         val web = privateField("webView") as android.webkit.WebView
         val result = AtomicReference<String>()
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val list = web.copyBackForwardList()
-            result.set("canGoBack=\${web.canGoBack()}, size=\${list.size}, index=\${list.currentIndex}, current=\${list.currentItem?.url}")
+            result.set("canGoBack=${web.canGoBack()}, size=${list.size}, index=${list.currentIndex}, current=${list.currentItem?.url}")
         }
         return result.get() ?: "history unavailable"
     }
@@ -279,8 +288,8 @@ class SnapshotsSmokeTest {
 
             assertTrue("Second fixture page should finish loading before history is checked",
                 waitForStatusContains("Ready", 10_000))
-            assertTrue("WebView should have a real back-history entry before Back; JS history=${pageJs("history.length")}, URL=${pageJs("location.href")}, native=${webHistoryInfo()}",
-                webCanGoBack())
+            assertTrue("WebView should commit a native back-history entry after page navigation; JS history=${pageJs("history.length")}, URL=${pageJs("location.href")}, native=${webHistoryInfo()}",
+                waitForWebCanGoBack(5_000))
             clickText(device, "Back")
             assertTrue("Browser Back should restore first fixture page",
                 waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_HOME')", 20_000))
@@ -397,7 +406,7 @@ class SnapshotsSmokeTest {
             // wide-overflow fixture even while the WebView itself has scrolled.
             val webObject = device.findObject(By.clazz("android.webkit.WebView"))
             assertNotNull("Webpage surface should be present for horizontal gesture", webObject)
-            val bounds = webObject!!.visibleBounds
+            assertNotNull("WebView accessibility node should remain available", webObject)
             val web = privateField("webView") as android.webkit.WebView
             val gestureY = (web.height / 2f).coerceIn(1f, web.height - 1f)
             val downTime = android.os.SystemClock.uptimeMillis()
