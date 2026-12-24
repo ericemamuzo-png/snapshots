@@ -355,6 +355,45 @@ class SnapshotsSmokeTest {
         }
     }
 
+    @Test
+    fun themePreferenceSurvivesActivityRecreationAndRepeatedLaunches() {
+        val device = launchSnapshots()
+        visit(device, "Settings", "Appearance")
+        clickTextContains(device, "Change theme")
+        clickText(device, "Dark")
+        assertTrue("Dark theme should be selected before recreation",
+            device.wait(Until.hasObject(By.text("Change theme  ·  Dark")), 5_000))
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        assertNotNull("Launcher intent should be available for relaunch", intent)
+        device.pressHome()
+        intent!!.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        context.startActivity(intent)
+        assertTrue("Saved dark preference should be restored after Activity recreation",
+            device.wait(Until.hasObject(By.text("Light")), 10_000))
+        visit(device, "Settings", "Appearance")
+        assertTrue("Dark preference should remain selected after relaunch",
+            device.wait(Until.hasObject(By.text("Change theme  ·  Dark")), 5_000))
+    }
+
+    @Test
+    fun browserHandlesFormSubmissionAndHorizontalPageScrolling() {
+        FixtureServer().use { server ->
+            val device = launchSnapshots()
+            openBrowser(device)
+            loadFixture(device, server.url("/interactive"))
+            assertTrue("Interactive fixture should render its form",
+                waitForPageJs("!!document.querySelector('form input[name=message]')", 10_000))
+            assertEquals("Form submission should execute the page handler", "true",
+                pageJs("(function(){var f=document.querySelector('form');f.querySelector('input').value='Snapshots test';f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));return document.getElementById('form-result').textContent==='FORM_OK:Snapshots test'})()"))
+            assertEquals("Fixture should expose a genuinely wider-than-viewport element", "true",
+                pageJs("document.getElementById('wide').scrollWidth > document.documentElement.clientWidth"))
+            assertEquals("Horizontal scroll should move the webpage document", "true",
+                pageJs("(function(){window.scrollTo(500,window.scrollY);return window.scrollX>0})()"))
+            assertEquals("Horizontal scroll should remain within the wide content bounds", "true",
+                pageJs("window.scrollX > 0 && document.getElementById('wide').getBoundingClientRect().right < window.innerWidth"))
+        }
+    }
     private class FixtureServer : AutoCloseable {
         private val server = ServerSocket(0)
         @Volatile private var running = true
@@ -392,6 +431,7 @@ class SnapshotsSmokeTest {
                 }
                 val body = when (path) {
                     "/second" -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><h1>SNAPSHOTS_FIXTURE_SECOND</h1><p>Second deterministic page.</p></body></html>"""
+                    "/interactive" -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}#wide{width:1800px;height:160px;background:#eee}</style></head><body><h1>INTERACTIVE_FIXTURE</h1><form onsubmit="event.preventDefault();document.getElementById('form-result').textContent='FORM_OK:'+this.message.value"><input name="message"><button type="submit">Submit fixture</button></form><p id="form-result">FORM_WAITING</p><div id="wide">WIDE_CONTENT_END</div></body></html>"""
                     "/long" -> buildString {
                         append("""<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{font:24px sans-serif;margin:0}section{height:600px;padding:24px;box-sizing:border-box;border-bottom:2px solid #333}</style></head><body><section>LONG_PAGE_TOP</section>""")
                         for (i in 1..5) append("<section>LONG_PAGE_SECTION_$i</section>")
