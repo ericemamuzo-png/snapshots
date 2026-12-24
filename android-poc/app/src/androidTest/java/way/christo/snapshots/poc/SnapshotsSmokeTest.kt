@@ -707,8 +707,8 @@ class SnapshotsSmokeTest {
         directory.mkdirs()
         directory.listFiles()?.filter { it.name.contains("-part-") }?.forEach { it.delete() }
         loadFixture(device, path)
+        val activity = activeActivity()
         instrumentation.runOnMainSync {
-            val activity = activeActivity()
             MainActivity::class.java.getDeclaredField("chosenWidth").apply {
                 isAccessible = true
                 setInt(activity, 1280)
