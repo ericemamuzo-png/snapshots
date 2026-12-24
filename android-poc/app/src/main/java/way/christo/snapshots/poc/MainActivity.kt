@@ -266,6 +266,11 @@ class MainActivity : Activity() {
                 override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
                     if (request?.isForMainFrame == true) status.text = "Page could not be loaded"
                 }
+                override fun onReceivedHttpError(view: WebView?, request: android.webkit.WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
+                    if (request?.isForMainFrame == true && response != null && response.statusCode >= 400) {
+                        status.text = "Page could not be loaded"
+                    }
+                }
             }
             webChromeClient = WebChromeClient()
             setBackgroundColor(Color.WHITE)
