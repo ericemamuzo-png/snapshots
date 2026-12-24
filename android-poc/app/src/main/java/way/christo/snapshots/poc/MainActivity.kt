@@ -914,14 +914,18 @@ class MainActivity : Activity() {
                                     if (targetY > 0 && kotlin.math.abs(actualY - targetY) > 8) {
                                         throw IllegalStateException("The webpage did not scroll to segment ${index + 1}.")
                                     }
-                                    // Let Android process an invalidation frame before drawing the WebView to a bitmap.
+                                    // Wait until WebView has committed the scrolled DOM state to its
+                                    // visual compositor. A fixed delay alone is not sufficient on
+                                    // Android 9: PixelCopy can otherwise return a successful but
+                                    // stale/white frame for CSS backgrounds and later segments.
                                     webView.postInvalidateOnAnimation()
-                                    webView.postDelayed({
-                                        try {
-                                            val scale = minOf(
-                                                chosenWidth.toFloat() / webView.width,
-                                                chosenHeight.toFloat() / webView.height
-                                            )
+                                    webView.postVisualStateCallback(index.toLong() + 1L) {
+                                        webView.postDelayed({
+                                            try {
+                                                val scale = minOf(
+                                                    chosenWidth.toFloat() / webView.width,
+                                                    chosenHeight.toFloat() / webView.height
+                                                )
                                             // The final scroll position is clamped to maxScrollY. When
                                             // the document height is not an exact viewport multiple,
                                             // that makes the last viewport overlap the previous one.
@@ -978,8 +982,9 @@ class MainActivity : Activity() {
                                             }
                                         } catch (error: Exception) {
                                             finish("Full-page capture stopped: ${error.message}", false)
-                                        }
-                                    }, 90)
+                                            }
+                                        }, 90)
+                                    }
                                 } catch (error: Exception) {
                                     finish("Full-page capture stopped: ${error.message}", false)
                                 }
