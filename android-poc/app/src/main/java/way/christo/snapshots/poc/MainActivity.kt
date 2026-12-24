@@ -234,6 +234,9 @@ class MainActivity : Activity() {
         // The webpage owns the largest possible area. Keep the WebView attached and
         // avoid rebuilding it when navigating between app sections.
         webView = WebView(this).apply {
+            if (android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.P) {
+                setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            }
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
@@ -766,18 +769,10 @@ class MainActivity : Activity() {
         return "snapshots-$stamp.$ext"
     }
 
-    // Android 9 WebView can return a blank bitmap when its hardware-accelerated
-    // view is drawn directly to a software Canvas. Force software rendering only
-    // during capture, then restore the original layer configuration.
+    // Keep API 28 WebView on a software layer from initialization. Switching
+    // layers immediately before draw is too late for the compositor to rebuild it.
     private fun drawWebViewForSnapshot(canvas: Canvas) {
-        val originalLayerType = webView.layerType
-        val needsSoftwareLayer = android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.P
-        if (needsSoftwareLayer) webView.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
-        try {
-            webView.draw(canvas)
-        } finally {
-            if (needsSoftwareLayer) webView.setLayerType(originalLayerType, null)
-        }
+        webView.draw(canvas)
     }
 
     private fun saveViewportSnapshot() {
