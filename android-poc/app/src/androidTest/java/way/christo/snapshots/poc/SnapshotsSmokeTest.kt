@@ -786,7 +786,7 @@ class SnapshotsSmokeTest {
             fun send(action: Int, elapsed: Long, points: List<Pair<Float, Float>>) {
                 val properties = Array(points.size) { index -> android.view.MotionEvent.PointerProperties().apply { id = index; toolType = android.view.MotionEvent.TOOL_TYPE_FINGER } }
                 val coordinates = Array(points.size) { index -> android.view.MotionEvent.PointerCoords().apply { x = points[index].first; y = points[index].second; pressure = 1f; size = 1f } }
-                val event = android.view.MotionEvent.obtain(downTime, downTime + elapsed, action, points.size, properties, coordinates, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN)
+                val event = android.view.MotionEvent.obtain(downTime, downTime + elapsed, action, points.size, properties, coordinates, 0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
                 try { instrumentation.runOnMainSync { image.dispatchTouchEvent(event) } } finally { event.recycle() }
             }
             val cx = image.width / 2f
