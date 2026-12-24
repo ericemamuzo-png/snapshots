@@ -475,7 +475,8 @@ class SnapshotsSmokeTest {
                 clickText(device, mode)
                 val start = MainActivity::class.java.getDeclaredMethod("startWebpageRecording")
                 start.isAccessible = true
-                InstrumentationRegistry.getInstrumentation().runOnMainSync { start.invoke(activeActivity()) }
+                val recordingActivity = activeActivity()
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { start.invoke(recordingActivity) }
                 try {
                     val deadline = System.currentTimeMillis() + 15_000
                     var capture: android.webkit.WebView? = null
@@ -509,7 +510,8 @@ class SnapshotsSmokeTest {
                 } finally {
                     val stop = MainActivity::class.java.getDeclaredMethod("stopRecording")
                     stop.isAccessible = true
-                    InstrumentationRegistry.getInstrumentation().runOnMainSync { stop.invoke(activeActivity()) }
+                    val stoppingActivity = activeActivity()
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync { stop.invoke(stoppingActivity) }
                     Thread.sleep(300)
                 }
             }
