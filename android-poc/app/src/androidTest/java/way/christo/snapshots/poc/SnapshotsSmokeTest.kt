@@ -404,7 +404,7 @@ class SnapshotsSmokeTest {
             var afterGesture = pageJs("window.scrollX").trim('"').toFloatOrNull() ?: 0f
             val nativeInfo = AtomicReference<String>()
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                nativeInfo.set("scrollX=${web.scrollX}, canRight=${web.canScrollHorizontally(1)}, range=${web.computeHorizontalScrollRange()}, extent=${web.computeHorizontalScrollExtent()}, contentWidth=${web.contentWidth}, viewWidth=${web.width}")
+                nativeInfo.set("scrollX=${web.scrollX}, canRight=${web.canScrollHorizontally(1)}, viewWidth=${web.width}, viewHeight=${web.height}")
                 if (web.scrollX == 0) {
                     val downTime = android.os.SystemClock.uptimeMillis()
                     val y = web.height / 2f
