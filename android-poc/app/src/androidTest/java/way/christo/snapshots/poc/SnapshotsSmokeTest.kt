@@ -86,6 +86,13 @@ class SnapshotsSmokeTest {
         return false
     }
 
+    private fun currentWebUrl(): String {
+        val web = privateField("webView") as android.webkit.WebView
+        val value = AtomicReference<String>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { value.set(web.url ?: "") }
+        return value.get() ?: ""
+    }
+
     private fun currentStatus(): String {
         val status = privateField("status") as android.widget.TextView
         val value = AtomicReference<String>()
@@ -532,6 +539,17 @@ class SnapshotsSmokeTest {
                 waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_HOME')", 15_000))
             assertTrue("Successful recovery should clear the previous error state",
                 waitForStatusContains("Ready", 10_000))
+
+            // Verify plain text is routed to search rather than treated as a host.
+            setAddress(device, "Snapshots browser search test")
+            clickText(device, "Go")
+            val searchDeadline = System.currentTimeMillis() + 8_000
+            while (System.currentTimeMillis() < searchDeadline &&
+                !currentWebUrl().contains("google.com/search?q=Snapshots%20browser%20search%20test")) {
+                Thread.sleep(100)
+            }
+            assertTrue("Plain-text address input should become an encoded search URL; actual=${currentWebUrl()}",
+                currentWebUrl().contains("google.com/search?q=Snapshots%20browser%20search%20test"))
         }
     }
 
