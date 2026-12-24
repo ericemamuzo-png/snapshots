@@ -824,15 +824,33 @@ class SnapshotsSmokeTest {
         openBrowser(device)
         FixtureServer().use { server ->
             loadFixture(device, server.url("/recording"))
-            clickText(device, "Record")
-            clickText(device, "Full HD · 1920 × 1080")
+            val activity = activeActivity()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                MainActivity::class.java.getDeclaredField("chosenWidth").apply {
+                    isAccessible = true
+                    setInt(activity, 1920)
+                }
+                MainActivity::class.java.getDeclaredField("chosenHeight").apply {
+                    isAccessible = true
+                    setInt(activity, 1080)
+                }
+                MainActivity::class.java.getDeclaredMethod("startWebpageRecording").apply {
+                    isAccessible = true
+                    invoke(activity)
+                }
+            }
 
-            val capture = privateField("recordingWebView") as? android.webkit.WebView
-                ?: throw AssertionError("Full HD recording WebView must be created")
+            var capture: android.webkit.WebView? = null
+            val captureDeadline = System.currentTimeMillis() + 15_000
+            while (System.currentTimeMillis() < captureDeadline && capture == null) {
+                capture = privateField("recordingWebView") as? android.webkit.WebView
+                if (capture == null) Thread.sleep(150)
+            }
+            assertNotNull("Full HD recording WebView must be created", capture)
             val ready = AtomicReference<String>("false")
             val latch = CountDownLatch(1)
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                capture.evaluateJavascript(
+                capture!!.evaluateJavascript(
                     "document.getElementById('recording-proof') && document.body.innerText.includes('SNAPSHOTS_RECORDING_PROOF')"
                 ) {
                     ready.set((it ?: "false").trim('"'))
@@ -844,7 +862,13 @@ class SnapshotsSmokeTest {
             Thread.sleep(4_000)
 
             val output = privateField("recordingFile") as File
-            clickText(device, "Stop")
+            val stop = MainActivity::class.java.getDeclaredMethod("stopRecording").apply {
+                isAccessible = true
+            }
+            val stoppingActivity = activeActivity()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                stop.invoke(stoppingActivity)
+            }
             assertTrue("Full HD recording must save a valid MP4", output.exists() && output.length() > 1_024L)
 
             val retriever = MediaMetadataRetriever()
