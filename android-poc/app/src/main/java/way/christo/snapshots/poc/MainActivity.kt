@@ -7,6 +7,7 @@ import android.media.MediaRecorder
 import android.os.Bundle
 import android.os.Environment
 import android.view.GestureDetector
+import android.view.Choreographer
 import android.view.MotionEvent
 import android.widget.BaseAdapter
 import android.widget.GridView
@@ -65,6 +66,7 @@ class MainActivity : Activity() {
     private var recordingWebView: WebView? = null
     private var recordingFile: File? = null
     private var recording = false
+    private var recordingFrameCallback: Choreographer.FrameCallback? = null
     private var chosenWidth = 1280
     private var chosenHeight = 720
     private var displayMode = "Mobile"
@@ -1108,6 +1110,7 @@ class MainActivity : Activity() {
             capturePresentation.show()
             mediaRecorder.start()
             recording = true
+            startRecordingFrameRefresh()
             recordButton.text = "Stop"
             bottomRecordButton.text = "Stop"
             status.text = "Recording webpage · ${chosenWidth} × ${chosenHeight}"
@@ -1140,7 +1143,32 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun startRecordingFrameRefresh() {
+        stopRecordingFrameRefresh()
+        val target = recordingWebView ?: return
+        val choreographer = Choreographer.getInstance()
+        val callback = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                if (!recording || recordingWebView !== target) return
+                // A private virtual display may stop submitting frames when a page is
+                // visually static. Invalidate once per display frame so MediaRecorder
+                // receives a continuous video stream even when the webpage is idle.
+                target.postInvalidateOnAnimation()
+                choreographer.postFrameCallback(this)
+            }
+        }
+        recordingFrameCallback = callback
+        choreographer.postFrameCallback(callback)
+    }
+
+    private fun stopRecordingFrameRefresh() {
+        val callback = recordingFrameCallback ?: return
+        Choreographer.getInstance().removeFrameCallback(callback)
+        recordingFrameCallback = null
+    }
+
     private fun cleanupRecording() {
+        stopRecordingFrameRefresh()
         try { recordingPresentation?.dismiss() } catch (_: Exception) {}
         try { recordingWebView?.stopLoading(); recordingWebView?.destroy() } catch (_: Exception) {}
         try { virtualDisplay?.release() } catch (_: Exception) {}
