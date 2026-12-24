@@ -102,6 +102,15 @@ class SnapshotsSmokeTest {
         return currentStatus() == expected
     }
 
+    private fun waitForStatusContains(expected: String, timeoutMs: Long = 10_000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        do {
+            if (currentStatus().contains(expected)) return true
+            Thread.sleep(150)
+        } while (System.currentTimeMillis() < deadline)
+        return currentStatus().contains(expected)
+    }
+
     private fun webCanGoBack(): Boolean {
         val web = privateField("webView") as android.webkit.WebView
         val result = AtomicReference<Boolean>()
@@ -269,8 +278,11 @@ class SnapshotsSmokeTest {
             assertTrue("Address should update after link navigation",
                 device.findObject(By.clazz("android.widget.EditText")).text.contains("/second"))
 
+            assertTrue("Second fixture page should finish loading before history is checked",
+                waitForStatusContains("Ready", 10_000))
+            assertTrue("WebView should have a real back-history entry before Back; JS history=${pageJs("history.length")}, URL=${pageJs("location.href")}, native=${webHistoryInfo()}",
+                webCanGoBack())
             clickText(device, "Back")
-            assertTrue("WebView should have a real back-history entry before Back; JS history=${pageJs("history.length")}, URL=${pageJs("location.href")}, native=${webHistoryInfo()}", webCanGoBack())
             assertTrue("Browser Back should restore first fixture page",
                 waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_HOME')", 20_000))
             assertTrue("Address should return to the first fixture URL after Back",
