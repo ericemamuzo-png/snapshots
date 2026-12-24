@@ -85,6 +85,7 @@ class MainActivity : Activity() {
     private var activeVideoPlayButton: Button? = null
     private var activeVideoErrorLabel: TextView? = null
     private var resumeVideoOnForeground = false
+    private var activeVideoPlaybackRequested = false
     private var requestedMainFrameUrl: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -725,10 +726,12 @@ class MainActivity : Activity() {
             }
         }
         play.setOnClickListener {
-            if (player.isPlaying) {
+            if (player.isPlaying || activeVideoPlaybackRequested) {
+                activeVideoPlaybackRequested = false
                 player.pause()
                 play.text = "Play"
             } else if (wasPrepared) {
+                activeVideoPlaybackRequested = true
                 player.start()
                 play.text = "Pause"
                 seek.removeCallbacks(updateRunnable)
@@ -805,6 +808,7 @@ class MainActivity : Activity() {
             seek.max = player.duration.coerceAtLeast(0)
             seek.progress = 0
             time.text = "${formatTime(0)} / ${formatTime(player.duration)}"
+            activeVideoPlaybackRequested = true
             mp.start()
             play.text = "Pause"
             seek.removeCallbacks(updateRunnable)
@@ -812,6 +816,7 @@ class MainActivity : Activity() {
         }
         dialog.setOnDismissListener {
             resumeVideoOnForeground = false
+            activeVideoPlaybackRequested = false
             seek.removeCallbacks(updateRunnable)
             player.stopPlayback()
             if (activeVideoDialog === dialog) {
@@ -1532,12 +1537,43 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         val player = activeVideoPlayer
-        if (player != null && player.isPlaying) {
+        if (player != null && (player.isPlaying || activeVideoPlaybackRequested)) {
+            // Preserve playback intent even if Android has already paused the underlying
+            // MediaPlayer as part of its background transition.
             resumeVideoOnForeground = true
-            player.pause()
+            activeVideoPlaybackRequested = true
+            if (player.isPlaying) player.pause()
             activeVideoPlayButton?.text = "Play"
         }
         super.onPause()
+    }
+
+    private fun resumeVideoWhenReady(player: VideoView, dialog: AlertDialog, attempt: Int = 0) {
+        if (!resumeVideoOnForeground || activeVideoPlayer !== player || !dialog.isShowing ||
+            isFinishing || (android.os.Build.VERSION.SDK_INT >= 17 && isDestroyed)) {
+            return
+        }
+        if (player.isPlaying) {
+            resumeVideoOnForeground = false
+            activeVideoPlaybackRequested = true
+            activeVideoPlayButton?.text = "Pause"
+            return
+        }
+        try {
+            // VideoView.start() remembers the request if its surface/player is not ready yet.
+            player.start()
+        } catch (_: IllegalStateException) {
+            // A transient surface transition can make start unavailable; retry below.
+        } catch (_: Exception) {
+            // Retry while the same viewer remains active.
+        }
+        if (attempt < 20) {
+            player.postDelayed({ resumeVideoWhenReady(player, dialog, attempt + 1) }, 250L)
+        } else if (player.isPlaying) {
+            resumeVideoOnForeground = false
+            activeVideoPlaybackRequested = true
+            activeVideoPlayButton?.text = "Pause"
+        }
     }
 
     override fun onResume() {
@@ -1546,18 +1582,10 @@ class MainActivity : Activity() {
             val player = activeVideoPlayer
             val dialog = activeVideoDialog
             if (player != null && dialog?.isShowing == true) {
-                player.post {
-                    if (resumeVideoOnForeground && dialog.isShowing && activeVideoPlayer === player) {
-                        try {
-                            player.start()
-                            activeVideoPlayButton?.text = "Pause"
-                        } catch (_: Exception) {
-                            resumeVideoOnForeground = false
-                        }
-                    }
-                }
+                player.post { resumeVideoWhenReady(player, dialog) }
             } else {
                 resumeVideoOnForeground = false
+                activeVideoPlaybackRequested = false
             }
         }
     }
