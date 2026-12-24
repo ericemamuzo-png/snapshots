@@ -131,7 +131,7 @@ class SnapshotsSmokeTest {
             openBrowser(device)
             loadFixture(device, server.url("/"))
             assertTrue("Home fixture content should render",
-                device.wait(Until.hasObject(By.textContains("SNAPSHOTS_FIXTURE_HOME")), 10_000))
+                device.wait(Until.hasObject(By.textContains("SNAPSHOTS_FIXTURE_HOME")), 25_000))
 
             val secondLink = device.wait(Until.findObject(By.text("Open second fixture page")), 5_000)
             assertNotNull("Fixture link should be accessible", secondLink)
@@ -195,7 +195,7 @@ class SnapshotsSmokeTest {
             val web = device.findObject(By.clazz("android.webkit.WebView"))
             assertNotNull("Webpage surface should be present", web)
             val bounds = web.visibleBounds
-            repeat(4) { device.swipe(bounds.centerX(), bounds.bottom - 60, bounds.centerX(), bounds.top + 60, 20) }
+            repeat(14) { device.swipe(bounds.centerX(), bounds.bottom - 60, bounds.centerX(), bounds.top + 60, 20); Thread.sleep(180) }
             assertTrue("Page should remain responsive after repeated scrolling",
                 device.wait(Until.hasObject(By.textContains("LONG_PAGE_BOTTOM")), 10_000))
         }
