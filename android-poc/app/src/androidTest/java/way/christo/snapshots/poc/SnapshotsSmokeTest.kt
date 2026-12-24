@@ -586,9 +586,15 @@ class SnapshotsSmokeTest {
         private fun send(output: OutputStream, status: String, type: String, body: String) {
             val bytes = body.toByteArray(StandardCharsets.UTF_8)
             val header = "HTTP/1.1 $status\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n"
-            output.write(header.toByteArray(StandardCharsets.UTF_8))
-            output.write(bytes)
-            output.flush()
+            try {
+                output.write(header.toByteArray(StandardCharsets.UTF_8))
+                output.write(bytes)
+                output.flush()
+            } catch (_: java.net.SocketException) {
+                // WebView is allowed to cancel an in-flight navigation. A client
+                // closing the socket during that cancellation is expected fixture
+                // behaviour, not a crash in the instrumentation process.
+            }
         }
 
         override fun close() {
