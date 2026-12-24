@@ -861,18 +861,30 @@ class MainActivity : Activity() {
                                     webView.postInvalidateOnAnimation()
                                     webView.postDelayed({
                                         try {
-                                            val bitmap = Bitmap.createBitmap(chosenWidth, chosenHeight, Bitmap.Config.ARGB_8888)
+                                            val scale = minOf(
+                                                chosenWidth.toFloat() / webView.width,
+                                                chosenHeight.toFloat() / webView.height
+                                            )
+                                            // The final scroll position is clamped to maxScrollY. When
+                                            // the document height is not an exact viewport multiple,
+                                            // that makes the last viewport overlap the previous one.
+                                            // Crop that duplicated top portion so the exported
+                                            // segments form a continuous, non-overlapping sequence.
+                                            val overlapCss = if (index == count - 1)
+                                                (index * cssViewportHeight - targetY).coerceAtLeast(0)
+                                            else 0
+                                            val overlapPixels = (overlapCss.toFloat() *
+                                                webView.height / cssViewportHeight * scale)
+                                                .toInt().coerceIn(0, chosenHeight - 1)
+                                            val outputHeight = (chosenHeight - overlapPixels).coerceAtLeast(1)
+                                            val bitmap = Bitmap.createBitmap(chosenWidth, outputHeight, Bitmap.Config.ARGB_8888)
                                             try {
                                                 val canvas = Canvas(bitmap)
                                                 canvas.drawColor(Color.WHITE)
-                                                val scale = minOf(
-                                                    chosenWidth.toFloat() / webView.width,
-                                                    chosenHeight.toFloat() / webView.height
-                                                )
                                                 canvas.save()
                                                 canvas.translate(
                                                     (chosenWidth - webView.width * scale) / 2f,
-                                                    (chosenHeight - webView.height * scale) / 2f
+                                                    (chosenHeight - webView.height * scale) / 2f - overlapPixels
                                                 )
                                                 canvas.scale(scale, scale)
                                                 webView.draw(canvas)
