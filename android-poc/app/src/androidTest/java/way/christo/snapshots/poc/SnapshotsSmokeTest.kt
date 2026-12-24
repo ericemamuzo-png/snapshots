@@ -33,15 +33,13 @@ class SnapshotsSmokeTest {
         val context = instrumentation.targetContext
         val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
         assertNotNull("Snapshots launcher activity must be available", launchIntent)
-        val component = launchIntent!!.component
-        assertNotNull("Snapshots launcher component must be available", component)
         val device = UiDevice.getInstance(instrumentation)
         device.pressHome()
-        // Start each test with a fresh Activity and isolated app state.
-        // Reusing an existing task can retain prior WebView history and make tests order-dependent.
-        device.executeShellCommand("am force-stop ${context.packageName}")
-        device.executeShellCommand("pm clear ${context.packageName}")
-        device.executeShellCommand("am start -W -n ${component!!.flattenToString()}")
+        // Clear app preferences and task state without force-stopping the target package.
+        // force-stop/pm clear from an instrumentation process also kills the test runner.
+        context.getSharedPreferences("snapshots", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        launchIntent!!.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        context.startActivity(launchIntent)
         assertTrue(
             "Snapshots home screen should render; foreground package: ${device.currentPackageName}",
             device.wait(Until.hasObject(By.textContains("Open Browser")), 45_000)
