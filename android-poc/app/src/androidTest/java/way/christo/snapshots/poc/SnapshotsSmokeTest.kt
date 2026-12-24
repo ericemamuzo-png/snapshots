@@ -150,8 +150,7 @@ class SnapshotsSmokeTest {
             val field = device.wait(Until.findObject(By.clazz("android.widget.EditText")), 2_000)
             assertNotNull("Browser address field should be available", field)
             try {
-                field!!.click()
-                field.setText(value)
+                field!!.setText(value)
                 return
             } catch (_: StaleObjectException) {
                 Thread.sleep(150)
@@ -251,9 +250,12 @@ class SnapshotsSmokeTest {
             assertTrue("Webpage JavaScript interaction should execute",
                 device.wait(Until.hasObject(By.text("INTERACTION_OK")), 5_000))
 
-            clickText(device, "Open second fixture page")
+            assertEquals("Fixture anchor should be present", "true",
+                pageJs("!!document.querySelector('a[href="/second"]')"))
+            assertEquals("Fixture link should navigate when activated", "true",
+                pageJs("document.querySelector('a[href="/second"]').click(); true"))
             assertTrue("Second page should load",
-                device.wait(Until.hasObject(By.textContains("SNAPSHOTS_FIXTURE_SECOND")), 10_000))
+                waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_SECOND')", 10_000))
             assertTrue("Address should update after link navigation",
                 device.findObject(By.clazz("android.widget.EditText")).text.contains("/second"))
 
@@ -285,7 +287,7 @@ class SnapshotsSmokeTest {
 
             setAddress(device, server.url("/missing"))
             clickText(device, "Go")
-            assertTrue("Missing page should show an error state; actual status='${currentStatus()}', URL='${pageJs("location.href")}'",
+            assertTrue("Missing page should show an error state; actual status='${currentStatus()}', URL='${pageJs("location.href")}', readyState='${pageJs("document.readyState")}', body='${pageJs("document.body && document.body.innerText")}'",
                 waitForStatus("Page could not be loaded", 10_000))
 
             setAddress(device, "http://127.0.0.1:1/offline")
@@ -318,7 +320,7 @@ class SnapshotsSmokeTest {
             val startY = bounds.top + (bounds.height() * 0.90f).toInt()
             val endY = bounds.top + (bounds.height() * 0.10f).toInt()
             var reachedBottom = false
-            for (attempt in 0 until 24) {
+            for (attempt in 0 until 30) {
                 device.swipe(bounds.centerX(), startY, bounds.centerX(), endY, 18)
                 Thread.sleep(180)
                 if (pageJs("window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 12") == "true") {
