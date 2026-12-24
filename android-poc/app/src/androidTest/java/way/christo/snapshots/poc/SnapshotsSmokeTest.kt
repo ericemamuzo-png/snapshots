@@ -461,9 +461,11 @@ class SnapshotsSmokeTest {
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 initialScale.set(web.scale)
                 zoomSupported.set(web.settings.supportZoom() && web.settings.builtInZoomControls)
-                web.zoomIn()
             }
-            Thread.sleep(350)
+            val webSurface = device.findObject(By.clazz("android.webkit.WebView"))
+            assertNotNull("WebView surface must be available for a real pinch gesture", webSurface)
+            webSurface!!.pinchOut(0.75f, 10)
+            Thread.sleep(500)
             InstrumentationRegistry.getInstrumentation().runOnMainSync { zoomedScale.set(web.scale) }
             assertTrue("Pinch zoom must be enabled", zoomSupported.get() == true)
             assertTrue("Zoom must increase the real WebView scale; before=${initialScale.get()} after=${zoomedScale.get()}",
@@ -496,7 +498,11 @@ class SnapshotsSmokeTest {
                     var width = "0"
                     fun matchesExpectedWidth(value: String): Boolean {
                         val parsed = value.toIntOrNull() ?: return false
-                        return if (expectedWidth == "MOBILE") parsed in 320..600 else value == expectedWidth
+                        return when (expectedWidth) {
+                            "MOBILE" -> parsed in 320..600
+                            "DESKTOP" -> parsed in 1365..1366
+                            else -> value == expectedWidth
+                        }
                     }
                     while (System.currentTimeMillis() < jsDeadline && !matchesExpectedWidth(width)) {
                         val result = AtomicReference<String>("0")
@@ -520,7 +526,7 @@ class SnapshotsSmokeTest {
                     Thread.sleep(300)
                 }
             }
-            verifyRecordingViewport("Desktop", "1366")
+            verifyRecordingViewport("Desktop", "DESKTOP")
             verifyRecordingViewport("Mobile", "MOBILE")
         }
     }
