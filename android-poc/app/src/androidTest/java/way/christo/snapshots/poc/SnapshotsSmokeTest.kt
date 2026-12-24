@@ -749,13 +749,13 @@ class SnapshotsSmokeTest {
                         ?: throw AssertionError("$path segment must decode: ${file.name}")
                     assertEquals("Segment width should remain HD", 1280, bitmap.width)
                     assertTrue("Segment height must be positive and no taller than HD", bitmap.height in 1..720)
-                    bitmap.recycle()
                     assertTrue("PNG segment must contain a valid encoded image", file.length() > 100L)
                     val sampleXs = listOf(bitmap.width / 4, bitmap.width / 2, bitmap.width * 3 / 4)
                     val sampleYs = listOf(bitmap.height / 4, bitmap.height / 2, bitmap.height * 3 / 4)
                     val visibleSamples = sampleYs.sumOf { y ->
                         sampleXs.count { x -> bitmap.getPixel(x, y) != android.graphics.Color.WHITE }
                     }
+                    bitmap.recycle()
                     assertTrue("$path segment should contain rendered page pixels", visibleSamples > 0)
                 }
             }
@@ -803,23 +803,21 @@ class SnapshotsSmokeTest {
                     bitmap.width * 3 / 4, bitmap.width * 7 / 8)
                 val sampleYs = listOf(bitmap.height / 8, bitmap.height / 4, bitmap.height / 2,
                     bitmap.height * 3 / 4, bitmap.height * 7 / 8)
-                val samples = sampleYs.flatMap { y -> sampleXs.map { x -> bitmap.getPixel(x, y) } }
-                assertTrue("Rendered page should contain visible non-white pixels",
-                    samples.any { it != android.graphics.Color.WHITE })
-                if (!foundEmbeddedImage) {
-                    var y = 0
-                    while (y < bitmap.height && !foundEmbeddedImage) {
-                        var x = 0
-                        while (x < bitmap.width && !foundEmbeddedImage) {
-                            val pixel = bitmap.getPixel(x, y)
-                            foundEmbeddedImage = android.graphics.Color.red(pixel) > 220 &&
-                                android.graphics.Color.blue(pixel) > 220 &&
-                                android.graphics.Color.green(pixel) < 80
-                            x += 8
-                        }
-                        y += 8
+                var foundVisiblePixel = false
+                var y = 0
+                while (y < bitmap.height && (!foundVisiblePixel || !foundEmbeddedImage)) {
+                    var x = 0
+                    while (x < bitmap.width && (!foundVisiblePixel || !foundEmbeddedImage)) {
+                        val pixel = bitmap.getPixel(x, y)
+                        if (pixel != android.graphics.Color.WHITE) foundVisiblePixel = true
+                        if (android.graphics.Color.red(pixel) > 220 &&
+                            android.graphics.Color.blue(pixel) > 220 &&
+                            android.graphics.Color.green(pixel) < 80) foundEmbeddedImage = true
+                        x += 8
                     }
+                    y += 8
                 }
+                assertTrue("Rendered page should contain visible non-white pixels", foundVisiblePixel)
                 bitmap.recycle()
                 assertTrue("PNG file should be a non-empty encoded image", file.length() > 100L)
             }
