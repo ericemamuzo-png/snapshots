@@ -521,7 +521,7 @@ class SnapshotsSmokeTest {
                 }
             }
             verifyRecordingViewport("Desktop", "1366")
-            verifyRecordingViewport("Mobile", pageJs("window.innerWidth").trim('"'))
+            verifyRecordingViewport("Mobile", "MOBILE")
         }
     }
 
