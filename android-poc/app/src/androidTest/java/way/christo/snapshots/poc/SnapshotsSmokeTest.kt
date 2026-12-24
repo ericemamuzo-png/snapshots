@@ -342,7 +342,7 @@ class SnapshotsSmokeTest {
             val startY = bounds.top + (bounds.height() * 0.90f).toInt()
             val endY = bounds.top + (bounds.height() * 0.10f).toInt()
             var reachedBottom = false
-            for (attempt in 0 until 30) {
+            for (attempt in 0 until 40) {
                 device.swipe(bounds.centerX(), startY, bounds.centerX(), endY, 18)
                 Thread.sleep(180)
                 if (pageJs("window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 12") == "true") {
