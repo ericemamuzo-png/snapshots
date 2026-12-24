@@ -1444,7 +1444,7 @@ class SnapshotsSmokeTest {
                 if (!captureReady) Thread.sleep(150)
             }
             assertTrue("Group 8 fixture webpage must load before recording", captureReady)
-            Thread.sleep(12_500)
+            Thread.sleep(18_500)
             val videoFile = privateField("recordingFile") as File
             val stop = MainActivity::class.java.getDeclaredMethod("stopRecording").apply { isAccessible = true }
             InstrumentationRegistry.getInstrumentation().runOnMainSync { stop.invoke(activeActivity()) }
@@ -1457,7 +1457,7 @@ class SnapshotsSmokeTest {
             } finally {
                 retriever.release()
             }
-            assertTrue("Video fixture must be long enough for seek and double-tap tests; duration=$durationMs", durationMs >= 10_000L)
+            assertTrue("Video fixture must be long enough for seek and double-tap tests; duration=$durationMs", durationMs >= 15_000L)
 
             // 1. Gallery thumbnail extraction must return a real decoded video frame.
             val thumbnail = AtomicReference<android.graphics.Bitmap?>()
@@ -1525,7 +1525,7 @@ class SnapshotsSmokeTest {
             val seekObject = device.findObject(By.clazz("android.widget.SeekBar"))
                 ?: throw AssertionError("Video timeline SeekBar must be visible")
             val seekBounds = seekObject.visibleBounds
-            device.click(seekBounds.left + (seekBounds.width() * 0.72f).toInt(), seekBounds.centerY())
+            device.click(seekBounds.left + (seekBounds.width() * 0.35f).toInt(), seekBounds.centerY())
             val seekDeadline = System.currentTimeMillis() + 3_000
             while (System.currentTimeMillis() < seekDeadline && videoPosition() < 3_000) Thread.sleep(100)
             assertTrue("Timeline interaction must move playback forward; position=${videoPosition()}", videoPosition() >= 3_000)
@@ -1539,6 +1539,12 @@ class SnapshotsSmokeTest {
             device.click(videoBounds.left + videoBounds.width() * 3 / 4, videoBounds.centerY())
             Thread.sleep(350)
             assertTrue("Right-side double tap must seek forward", videoPosition() > beforeForwardDoubleTap + 2_000)
+            val beforeBackwardDoubleTap = videoPosition()
+            device.click(videoBounds.left + videoBounds.width() / 4, videoBounds.centerY())
+            Thread.sleep(90)
+            device.click(videoBounds.left + videoBounds.width() / 4, videoBounds.centerY())
+            Thread.sleep(350)
+            assertTrue("Left-side double tap must rewind playback", videoPosition() < beforeBackwardDoubleTap - 2_000)
 
             // 7. Playback speed can be increased above normal speed.
             device.findObject(By.text("1.0×")).click()
@@ -1582,7 +1588,7 @@ class SnapshotsSmokeTest {
             openViewer()
             assertTrue("Landscape viewer must open with controls", device.wait(Until.hasObject(By.text("Pause")), 8_000))
             assertTrue("Landscape viewer dialog must remain within the display",
-                (privateField("activeVideoDialog") as android.app.Dialog).window?.decorView?.height ?: 0 <= device.displayHeight)
+                ((privateField("activeVideoDialog") as android.app.Dialog).window?.decorView?.height ?: 0) <= device.displayHeight)
             dismissViewer()
             device.setOrientationNatural()
             openViewer()
