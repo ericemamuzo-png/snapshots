@@ -919,8 +919,11 @@ class MainActivity : Activity() {
                                     // Android 9: PixelCopy can otherwise return a successful but
                                     // stale/white frame for CSS backgrounds and later segments.
                                     webView.postInvalidateOnAnimation()
-                                    webView.postVisualStateCallback(index.toLong() + 1L) {
-                                        webView.postDelayed({
+                                    webView.postVisualStateCallback(
+                                        index.toLong() + 1L,
+                                        object : WebView.VisualStateCallback() {
+                                            override fun onComplete(requestId: Long) {
+                                                webView.postDelayed({
                                             try {
                                                 val scale = minOf(
                                                     chosenWidth.toFloat() / webView.width,
@@ -983,8 +986,10 @@ class MainActivity : Activity() {
                                         } catch (error: Exception) {
                                             finish("Full-page capture stopped: ${error.message}", false)
                                             }
-                                        }, 90)
-                                    }
+                                                }, 90)
+                                            }
+                                        }
+                                    )
                                 } catch (error: Exception) {
                                     finish("Full-page capture stopped: ${error.message}", false)
                                 }
