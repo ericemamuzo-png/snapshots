@@ -262,7 +262,7 @@ class SnapshotsSmokeTest {
             openBrowser(device)
             loadFixture(device, server.url("/"))
             assertTrue("Home fixture content should render",
-                device.wait(Until.hasObject(By.textContains("SNAPSHOTS_FIXTURE_HOME")), 25_000))
+                waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_HOME')", 25_000))
             assertTrue("Fixture interaction control should be exposed",
                 device.wait(Until.hasObject(By.text("Test page interaction")), 5_000))
             clickText(device, "Test page interaction")
@@ -326,7 +326,7 @@ class SnapshotsSmokeTest {
             openBrowser(device)
             loadFixture(device, server.url("/long"))
             assertTrue("Long fixture should render its top marker",
-                device.wait(Until.hasObject(By.textContains("LONG_PAGE_TOP")), 10_000))
+                waitForPageJs("document.body && document.body.innerText.includes('LONG_PAGE_TOP')", 10_000))
 
             clickText(device, "Desktop")
             assertTrue("Desktop mode should report a 1366 CSS-pixel viewport",
