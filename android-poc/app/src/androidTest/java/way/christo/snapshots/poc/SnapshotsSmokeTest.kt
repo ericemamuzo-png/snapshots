@@ -384,14 +384,35 @@ class SnapshotsSmokeTest {
             loadFixture(device, server.url("/interactive"))
             assertTrue("Interactive fixture should render its form",
                 waitForPageJs("!!document.querySelector('form input[name=message]')", 10_000))
-            assertEquals("Form submission should execute the page handler", "true",
-                pageJs("(function(){var f=document.querySelector('form');f.querySelector('input').value='Snapshots test';f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));return document.getElementById('form-result').textContent==='FORM_OK:Snapshots test'})()"))
-            assertEquals("Fixture should expose a genuinely wider-than-viewport element", "true",
-                pageJs("document.getElementById('wide').scrollWidth > document.documentElement.clientWidth"))
-            assertEquals("Horizontal scroll should move the webpage document", "true",
-                pageJs("(function(){window.scrollTo(500,window.scrollY);return window.scrollX>0})()"))
-            assertEquals("Horizontal scroll should remain within the wide content bounds", "true",
-                pageJs("window.scrollX > 0 && document.getElementById('wide').getBoundingClientRect().right < window.innerWidth"))
+            assertEquals("Form submission should execute the real submit control", "true",
+                pageJs("(function(){var f=document.querySelector('form');f.querySelector('input').value='Snapshots test';f.querySelector('button').click();return document.getElementById('form-result').textContent==='FORM_OK:Snapshots test'})()"))
+
+            // Check the actual layout geometry before attempting a horizontal gesture.
+            val geometry = pageJs("(function(){var e=document.getElementById('wide'),r=e.getBoundingClientRect();return JSON.stringify({viewport:document.documentElement.clientWidth,documentWidth:document.documentElement.scrollWidth,elementWidth:e.scrollWidth,left:r.left,right:r.right,maxScroll:document.documentElement.scrollWidth-document.documentElement.clientWidth})})()")
+            val initialScroll = pageJs("window.scrollX").trim('"').toFloatOrNull() ?: 0f
+            assertEquals("Fixture must have a horizontal overflow range; geometry=$geometry", "true",
+                pageJs("document.documentElement.scrollWidth > document.documentElement.clientWidth && document.getElementById('wide').scrollWidth >= 1800"))
+
+            // Exercise the same touch path a user uses, rather than relying only on JS scrollTo.
+            val web = device.findObject(By.clazz("android.webkit.WebView"))
+            assertNotNull("Webpage surface should be present for horizontal gesture", web)
+            val bounds = web!!.visibleBounds
+            val gestureY = bounds.centerY()
+            device.swipe(bounds.right - 24, gestureY, bounds.left + 24, gestureY, 24)
+            Thread.sleep(400)
+            val afterGesture = pageJs("window.scrollX").trim('"').toFloatOrNull() ?: 0f
+            val afterGestureInfo = pageJs("(function(){var e=document.getElementById('wide'),r=e.getBoundingClientRect();return JSON.stringify({scrollX:window.scrollX,viewport:document.documentElement.clientWidth,documentWidth:document.documentElement.scrollWidth,left:r.left,right:r.right,maxScroll:document.documentElement.scrollWidth-document.documentElement.clientWidth})})()")
+            assertTrue("A horizontal finger swipe should scroll the webpage; before=$initialScroll after=$afterGesture geometry=$geometry current=$afterGestureInfo",
+                afterGesture > initialScroll)
+
+            // Move to the true maximum and verify the element intersects the viewport.
+            // Its right edge should not be expected to be strictly inside the viewport:
+            // at maximum scroll it normally aligns exactly with the viewport's right edge.
+            assertEquals("Document should reach its maximum horizontal scroll position", "true",
+                pageJs("(function(){var d=document.documentElement;window.scrollTo(d.scrollWidth,window.scrollY);return Math.abs(window.scrollX-(d.scrollWidth-d.clientWidth)) <= 2})()"))
+            val finalGeometry = pageJs("(function(){var e=document.getElementById('wide'),r=e.getBoundingClientRect(),w=document.documentElement.clientWidth;return JSON.stringify({scrollX:window.scrollX,viewport:w,documentWidth:document.documentElement.scrollWidth,left:r.left,right:r.right,maxScroll:document.documentElement.scrollWidth-w})})()")
+            assertEquals("Wide content should remain geometrically aligned at the horizontal boundary; geometry=$finalGeometry", "true",
+                pageJs("(function(){var e=document.getElementById('wide'),r=e.getBoundingClientRect(),w=document.documentElement.clientWidth;return window.scrollX>0 && r.left<=1 && r.right>=w-1 && r.right<=w+1})()")
         }
     }
     private class FixtureServer : AutoCloseable {
