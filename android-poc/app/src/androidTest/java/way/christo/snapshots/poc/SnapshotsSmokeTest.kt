@@ -33,7 +33,7 @@ class SnapshotsSmokeTest {
     private fun launchSnapshots(): UiDevice {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(InstrumentationRegistry.getInstrumentation().targetContext.packageName)
         assertNotNull("Snapshots launcher activity must be available", launchIntent)
         val device = UiDevice.getInstance(instrumentation)
         device.pressHome()
@@ -542,7 +542,7 @@ class SnapshotsSmokeTest {
         assertTrue("Dark theme should be selected before recreation",
             device.wait(Until.hasObject(By.text("Change theme  ·  Dark")), 5_000))
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        val intent = context.packageManager.getLaunchIntentForPackage(InstrumentationRegistry.getInstrumentation().targetContext.packageName)
         assertNotNull("Launcher intent should be available for relaunch", intent)
         device.pressHome()
         intent!!.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -1865,7 +1865,7 @@ class SnapshotsSmokeTest {
             device.pressRecentApps()
             val recentTasks = device.executeShellCommand("dumpsys activity recents")
             assertTrue(
-                "Snapshots task should remain in Android Recents; recent task dump did not contain ${context.packageName}",
+                "Snapshots task should remain in Android Recents; recent task dump did not contain ${InstrumentationRegistry.getInstrumentation().targetContext.packageName}",
                 recentTasks.contains(InstrumentationRegistry.getInstrumentation().targetContext.packageName)
             )
             // The current task is the focused card in the overview; selecting it
