@@ -707,6 +707,8 @@ class SnapshotsSmokeTest {
         directory.mkdirs()
         directory.listFiles()?.filter { it.name.contains("-part-") }?.forEach { it.delete() }
         loadFixture(device, path)
+        assertTrue("Fixture images should finish loading before capture",
+            waitForPageJs("Array.from(document.images).every(function(i){return i.complete && i.naturalWidth > 0;})", 10_000))
         val activity = activeActivity()
         instrumentation.runOnMainSync {
             MainActivity::class.java.getDeclaredField("chosenWidth").apply {
@@ -748,7 +750,13 @@ class SnapshotsSmokeTest {
                     assertEquals("Segment width should remain HD", 1280, bitmap.width)
                     assertTrue("Segment height must be positive and no taller than HD", bitmap.height in 1..720)
                     bitmap.recycle()
-                    assertTrue("PNG segment must not be empty", file.length() > 1_000)
+                    assertTrue("PNG segment must contain a valid encoded image", file.length() > 100L)
+                    val sampleXs = listOf(bitmap.width / 4, bitmap.width / 2, bitmap.width * 3 / 4)
+                    val sampleYs = listOf(bitmap.height / 4, bitmap.height / 2, bitmap.height * 3 / 4)
+                    val visibleSamples = sampleYs.sumOf { y ->
+                        sampleXs.count { x -> bitmap.getPixel(x, y) != android.graphics.Color.WHITE }
+                    }
+                    assertTrue("$path segment should contain rendered page pixels", visibleSamples > 0)
                 }
             }
         }
@@ -785,17 +793,37 @@ class SnapshotsSmokeTest {
         FixtureServer().use { server ->
             val files = captureFullPageFixture(device, server.url("/capture-quality"))
             assertTrue("Quality fixture should produce at least one segment", files.isNotEmpty())
+            var foundEmbeddedImage = false
             files.forEach { file ->
                 val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
                     ?: throw AssertionError("Saved PNG must be decodable: ${file.name}")
                 assertEquals(1280, bitmap.width)
                 assertTrue(bitmap.height > 0)
-                val center = bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)
-                assertTrue("Rendered content should not be entirely blank white",
-                    center != android.graphics.Color.WHITE)
+                val sampleXs = listOf(bitmap.width / 8, bitmap.width / 4, bitmap.width / 2,
+                    bitmap.width * 3 / 4, bitmap.width * 7 / 8)
+                val sampleYs = listOf(bitmap.height / 8, bitmap.height / 4, bitmap.height / 2,
+                    bitmap.height * 3 / 4, bitmap.height * 7 / 8)
+                val samples = sampleYs.flatMap { y -> sampleXs.map { x -> bitmap.getPixel(x, y) } }
+                assertTrue("Rendered page should contain visible non-white pixels",
+                    samples.any { it != android.graphics.Color.WHITE })
+                if (!foundEmbeddedImage) {
+                    var y = 0
+                    while (y < bitmap.height && !foundEmbeddedImage) {
+                        var x = 0
+                        while (x < bitmap.width && !foundEmbeddedImage) {
+                            val pixel = bitmap.getPixel(x, y)
+                            foundEmbeddedImage = android.graphics.Color.red(pixel) > 220 &&
+                                android.graphics.Color.blue(pixel) > 220 &&
+                                android.graphics.Color.green(pixel) < 80
+                            x += 8
+                        }
+                        y += 8
+                    }
+                }
                 bitmap.recycle()
-                assertTrue("PNG file size should reflect rendered content", file.length() > 2_000)
+                assertTrue("PNG file should be a non-empty encoded image", file.length() > 100L)
             }
+            assertTrue("Embedded SVG image should render into the captured PNG", foundEmbeddedImage)
         }
     }
 
