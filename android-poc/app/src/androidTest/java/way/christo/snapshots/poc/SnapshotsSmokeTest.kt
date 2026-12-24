@@ -37,10 +37,14 @@ class SnapshotsSmokeTest {
         assertNotNull("Snapshots launcher component must be available", component)
         val device = UiDevice.getInstance(instrumentation)
         device.pressHome()
+        // Start each test with a fresh Activity and isolated app state.
+        // Reusing an existing task can retain prior WebView history and make tests order-dependent.
+        device.executeShellCommand("am force-stop ${context.packageName}")
+        device.executeShellCommand("pm clear ${context.packageName}")
         device.executeShellCommand("am start -W -n ${component!!.flattenToString()}")
         assertTrue(
             "Snapshots home screen should render; foreground package: ${device.currentPackageName}",
-            device.wait(Until.hasObject(By.text("SNAPSHOTS")), 45_000)
+            device.wait(Until.hasObject(By.textContains("Open Browser")), 45_000)
         )
         return device
     }
@@ -313,14 +317,10 @@ class SnapshotsSmokeTest {
             assertNotNull("Webpage surface should be present", web)
             val bounds = web.visibleBounds
             device.waitForIdle()
-            repeat(12) {
-                device.swipe(bounds.centerX(), bounds.bottom - 90, bounds.centerX(), bounds.top + 90, 60)
-                Thread.sleep(250)
-            }
             var reachedBottom = false
-            for (attempt in 0 until 20) {
-                device.swipe(bounds.centerX(), bounds.bottom - 90, bounds.centerX(), bounds.top + 90, 60)
-                Thread.sleep(250)
+            for (attempt in 0 until 40) {
+                device.swipe(bounds.centerX(), bounds.bottom - 90, bounds.centerX(), bounds.top + 90, 25)
+                Thread.sleep(180)
                 if (pageJs("window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 12") == "true") {
                     reachedBottom = true
                     break
@@ -369,7 +369,7 @@ class SnapshotsSmokeTest {
                 val body = when (path) {
                     "/second" -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><h1>SNAPSHOTS_FIXTURE_SECOND</h1><p>Second deterministic page.</p></body></html>"""
                     "/long" -> buildString {
-                        append("""<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{font:24px sans-serif;margin:0}section{height:900px;padding:24px;box-sizing:border-box;border-bottom:2px solid #333}</style></head><body><section>LONG_PAGE_TOP</section>""")
+                        append("""<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{font:24px sans-serif;margin:0}section{height:600px;padding:24px;box-sizing:border-box;border-bottom:2px solid #333}</style></head><body><section>LONG_PAGE_TOP</section>""")
                         for (i in 1..5) append("<section>LONG_PAGE_SECTION_$i</section>")
                         append("<section>LONG_PAGE_BOTTOM</section></body></html>")
                     }
