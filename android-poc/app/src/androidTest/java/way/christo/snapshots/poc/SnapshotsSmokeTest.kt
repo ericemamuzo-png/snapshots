@@ -3,6 +3,8 @@ package way.christo.snapshots.poc
 import android.media.MediaMetadataRetriever
 import android.os.Environment
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
@@ -20,6 +22,9 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class SnapshotsSmokeTest {
@@ -38,6 +43,68 @@ class SnapshotsSmokeTest {
             device.wait(Until.hasObject(By.text("SNAPSHOTS")), 45_000)
         )
         return device
+    }
+
+    private fun activeActivity(): MainActivity {
+        val found = AtomicReference<MainActivity?>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val resumed = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+            found.set(resumed.filterIsInstance<MainActivity>().firstOrNull())
+        }
+        return found.get() ?: throw AssertionError("Snapshots MainActivity is not resumed")
+    }
+
+    private fun privateField(name: String): Any {
+        val activity = activeActivity()
+        val field = MainActivity::class.java.getDeclaredField(name)
+        field.isAccessible = true
+        return field.get(activity)
+    }
+
+    private fun pageJs(script: String): String {
+        val web = privateField("webView") as android.webkit.WebView
+        val result = AtomicReference<String>("null")
+        val latch = CountDownLatch(1)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            web.evaluateJavascript(script) {
+                result.set(it ?: "null")
+                latch.countDown()
+            }
+        }
+        assertTrue("WebView JavaScript evaluation should complete", latch.await(5, TimeUnit.SECONDS))
+        return result.get()
+    }
+
+    private fun waitForPageJs(script: String, timeoutMs: Long = 10_000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        do {
+            if (pageJs(script) == "true") return true
+            Thread.sleep(200)
+        } while (System.currentTimeMillis() < deadline)
+        return false
+    }
+
+    private fun currentStatus(): String {
+        val status = privateField("status") as android.widget.TextView
+        val value = AtomicReference<String>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { value.set(status.text.toString()) }
+        return value.get() ?: ""
+    }
+
+    private fun waitForStatus(expected: String, timeoutMs: Long = 10_000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        do {
+            if (currentStatus() == expected) return true
+            Thread.sleep(150)
+        } while (System.currentTimeMillis() < deadline)
+        return currentStatus() == expected
+    }
+
+    private fun webCanGoBack(): Boolean {
+        val web = privateField("webView") as android.webkit.WebView
+        val result = AtomicReference<Boolean>()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { result.set(web.canGoBack()) }
+        return result.get() == true
     }
 
     private fun clickText(device: UiDevice, text: String, timeoutMs: Long = 8_000) {
@@ -189,8 +256,9 @@ class SnapshotsSmokeTest {
                 device.findObject(By.clazz("android.widget.EditText")).text.contains("/second"))
 
             clickText(device, "Back")
+            assertTrue("WebView should have a real back-history entry before Back", webCanGoBack())
             assertTrue("Browser Back should restore first fixture page",
-                device.wait(Until.hasObject(By.textContains("SNAPSHOTS_FIXTURE_HOME")), 20_000))
+                waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_HOME')", 20_000))
             assertTrue("Address should return to the first fixture URL after Back",
                 device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5_000)!!.text.endsWith("/"))
             clickText(device, "Forward")
@@ -215,13 +283,13 @@ class SnapshotsSmokeTest {
 
             setAddress(device, server.url("/missing"))
             clickText(device, "Go")
-            assertTrue("Missing page should show an error state",
-                device.wait(Until.hasObject(By.text("Page could not be loaded")), 10_000))
+            assertTrue("Missing page should show an error state; actual status='${currentStatus()}', URL='${pageJs("location.href")}'",
+                waitForStatus("Page could not be loaded", 10_000))
 
             setAddress(device, "http://127.0.0.1:1/offline")
             clickText(device, "Go")
-            assertTrue("Unreachable host should show an error state",
-                device.wait(Until.hasObject(By.text("Page could not be loaded")), 10_000))
+            assertTrue("Unreachable host should show an error state; actual status='${currentStatus()}', URL='${pageJs("location.href")}'",
+                waitForStatus("Page could not be loaded", 10_000))
         }
     }
 
@@ -249,8 +317,17 @@ class SnapshotsSmokeTest {
                 device.swipe(bounds.centerX(), bounds.bottom - 90, bounds.centerX(), bounds.top + 90, 60)
                 Thread.sleep(250)
             }
-            assertTrue("Page should remain responsive after repeated scrolling",
-                device.wait(Until.hasObject(By.textContains("LONG_PAGE_BOTTOM")), 15_000))
+            var reachedBottom = false
+            for (attempt in 0 until 20) {
+                device.swipe(bounds.centerX(), bounds.bottom - 90, bounds.centerX(), bounds.top + 90, 60)
+                Thread.sleep(250)
+                if (pageJs("window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 12") == "true") {
+                    reachedBottom = true
+                    break
+                }
+            }
+            assertTrue("Repeated webpage swipes should reach the real document bottom; scrollY=${pageJs("window.scrollY")}, height=${pageJs("document.documentElement.scrollHeight")}, viewport=${pageJs("window.innerHeight")}",
+                reachedBottom)
         }
     }
 
