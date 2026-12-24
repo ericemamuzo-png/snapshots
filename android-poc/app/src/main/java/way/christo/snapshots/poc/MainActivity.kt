@@ -972,7 +972,7 @@ class MainActivity : Activity() {
                 (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt().coerceAtLeast(320)
             // Round density downward so the virtual display has at least the requested
             // CSS width; the explicit desktop viewport meta then fixes it at 1366×768.
-            val recordingDensityDpi = (chosenWidth * 160f / cssViewportWidth).toInt().coerceIn(72, 640)
+            val recordingDensityDpi = ((chosenWidth * 160f / cssViewportWidth).toInt() - 1).coerceIn(72, 640)
             virtualDisplay = displayManager.createVirtualDisplay(
                 "Snapshots-Webpage-Recording",
                 chosenWidth,
