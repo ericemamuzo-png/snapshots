@@ -333,10 +333,10 @@ class SnapshotsSmokeTest {
             val device = launchSnapshots()
             openBrowser(device)
             loadFixture(device, server.url("/redirect"))
-            assertTrue("HTTP redirect should resolve to its destination",
-                device.wait(Until.hasObject(By.textContains("SNAPSHOTS_FIXTURE_SECOND")), 10_000))
-            assertTrue("Address should show redirect destination",
-                device.findObject(By.clazz("android.widget.EditText")).text.contains("/second"))
+            assertTrue("HTTP redirect should resolve to its destination in the WebView DOM; URL='${currentWebUrl()}', body='${pageJs("document.body && document.body.innerText") }'",
+                waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_SECOND')", 20_000))
+            assertTrue("Address should show the committed redirect destination",
+                device.wait(Until.findObject(By.clazz("android.widget.EditText")), 5_000)!!.text.contains("/second"))
 
             setAddress(device, server.url("/missing"))
             clickText(device, "Go")
@@ -1498,6 +1498,9 @@ class SnapshotsSmokeTest {
         // 11–13. Deleting one file must remove only that entry; a missing file stays absent.
         assertTrue("First capture should be deletable from app-scoped storage", savedFile.delete())
         clickText(relaunched, "← Back")
+        // The gallery Back action returns to Home; Captures is available in the
+        // browser toolbar, so reopen Browser before navigating back to the gallery.
+        openBrowser(relaunched)
         clickText(relaunched, "Captures")
         assertTrue("Deleting one capture must preserve the other saved PNG",
             relaunched.wait(Until.hasObject(By.text("snapshots-integrity-second")), 8_000))
