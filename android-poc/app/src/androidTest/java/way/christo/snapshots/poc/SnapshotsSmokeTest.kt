@@ -194,7 +194,8 @@ class SnapshotsSmokeTest {
 
             val web = device.findObject(By.clazz("android.webkit.WebView"))
             assertNotNull("Webpage surface should be present", web)
-            repeat(4) { web.swipe(0.5f, 0.85f, 0.5f, 0.2f, 12) }
+            val bounds = web.visibleBounds
+            repeat(4) { device.swipe(bounds.centerX(), bounds.bottom - 60, bounds.centerX(), bounds.top + 60, 20) }
             assertTrue("Page should remain responsive after repeated scrolling",
                 device.wait(Until.hasObject(By.textContains("LONG_PAGE_BOTTOM")), 10_000))
         }
