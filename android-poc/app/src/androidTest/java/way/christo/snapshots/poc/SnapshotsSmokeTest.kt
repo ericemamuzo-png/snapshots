@@ -1461,10 +1461,13 @@ class SnapshotsSmokeTest {
 
             // 1. Gallery thumbnail extraction must return a real decoded video frame.
             val thumbnail = AtomicReference<android.graphics.Bitmap?>()
+            // Resolve the resumed Activity before entering the UI thread. activeActivity()
+            // itself uses runOnMainSync and must never be nested inside this block.
+            val thumbnailActivity = activeActivity()
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 val method = MainActivity::class.java.getDeclaredMethod("createCaptureThumbnail", File::class.java, Boolean::class.javaPrimitiveType)
                 method.isAccessible = true
-                thumbnail.set(method.invoke(activeActivity(), videoFile, true) as? android.graphics.Bitmap)
+                thumbnail.set(method.invoke(thumbnailActivity, videoFile, true) as? android.graphics.Bitmap)
             }
             assertNotNull("Video gallery thumbnail must decode from the saved MP4", thumbnail.get())
             assertTrue("Video thumbnail must have visible dimensions", (thumbnail.get()?.width ?: 0) > 0 && (thumbnail.get()?.height ?: 0) > 0)
