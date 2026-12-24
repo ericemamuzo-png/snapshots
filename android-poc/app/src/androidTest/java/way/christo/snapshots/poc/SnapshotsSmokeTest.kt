@@ -732,6 +732,114 @@ class SnapshotsSmokeTest {
     }
 
     @Test
+    fun webpageRecordingProducesDecodableMp4WithWebsitePixelsOnly() {
+        val device = launchSnapshots()
+        openBrowser(device)
+        FixtureServer().use { server ->
+            loadFixture(device, server.url("/recording"))
+            val activity = activeActivity()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                MainActivity::class.java.getDeclaredField("chosenWidth").apply {
+                    isAccessible = true
+                    setInt(activity, 1280)
+                }
+                MainActivity::class.java.getDeclaredField("chosenHeight").apply {
+                    isAccessible = true
+                    setInt(activity, 720)
+                }
+                MainActivity::class.java.getDeclaredMethod("startWebpageRecording").apply {
+                    isAccessible = true
+                    invoke(activity)
+                }
+            }
+
+            val capture = AtomicReference<android.webkit.WebView?>()
+            val readyDeadline = System.currentTimeMillis() + 20_000
+            var pageReady = false
+            while (System.currentTimeMillis() < readyDeadline && !pageReady) {
+                val current = privateField("recordingWebView") as? android.webkit.WebView
+                capture.set(current)
+                if (current != null) {
+                    val result = AtomicReference<String>("false")
+                    val latch = CountDownLatch(1)
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                        current.evaluateJavascript(
+                            "document.getElementById('recording-proof') && document.body.innerText.includes('SNAPSHOTS_RECORDING_PROOF')"
+                        ) {
+                            result.set((it ?: "false").trim('"'))
+                            latch.countDown()
+                        }
+                    }
+                    pageReady = latch.await(5, TimeUnit.SECONDS) && result.get() == "true"
+                }
+                if (!pageReady) Thread.sleep(150)
+            }
+            assertTrue("Private recording WebView must load the requested webpage", pageReady)
+            assertTrue("Recording state should be active after the page is ready",
+                privateField("recording") as Boolean)
+            Thread.sleep(2_500)
+
+            val output = privateField("recordingFile") as File
+            try {
+                val stop = MainActivity::class.java.getDeclaredMethod("stopRecording").apply {
+                    isAccessible = true
+                }
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    stop.invoke(activeActivity())
+                }
+            } catch (error: Exception) {
+                throw AssertionError("Recording should stop cleanly", error)
+            }
+
+            assertTrue("Recording must save an MP4 file", output.exists() && output.length() > 1_024L)
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(output.absolutePath)
+                val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+                val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+                val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                assertEquals("HD recording width must be 1280", 1280, width)
+                assertEquals("HD recording height must be 720", 720, height)
+                assertTrue("Recording should contain at least two seconds of video; duration=$duration ms",
+                    duration >= 2_000L)
+
+                val frame = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST)
+                    ?: throw AssertionError("Saved MP4 must contain a decodable video frame")
+                try {
+                    var sampled = 0
+                    var magenta = 0
+                    var bottomSampled = 0
+                    var bottomMagenta = 0
+                    val step = 12
+                    for (y in 0 until frame.height step step) {
+                        for (x in 0 until frame.width step step) {
+                            val pixel = frame.getPixel(x, y)
+                            val isMagenta = android.graphics.Color.red(pixel) > 190 &&
+                                android.graphics.Color.blue(pixel) > 190 &&
+                                android.graphics.Color.green(pixel) < 100
+                            sampled++
+                            if (isMagenta) magenta++
+                            if (y >= frame.height * 3 / 4) {
+                                bottomSampled++
+                                if (isMagenta) bottomMagenta++
+                            }
+                        }
+                    }
+                    assertTrue("Video frame should predominantly show the webpage; magenta=$magenta/$sampled",
+                        magenta > sampled * 0.65)
+                    assertTrue("Bottom of video must show webpage, not app controls; magenta=$bottomMagenta/$bottomSampled",
+                        bottomMagenta > bottomSampled * 0.65)
+                } finally {
+                    frame.recycle()
+                }
+            } finally {
+                retriever.release()
+                output.delete()
+            }
+        }
+    }
+
+    @Test
     fun fullPageCaptureMeasuresShortMediumAndLongDocumentsAccurately() {
         val device = launchSnapshots()
         openBrowser(device)
@@ -899,6 +1007,7 @@ class SnapshotsSmokeTest {
                         for (i in 1..5) append("<section>LONG_PAGE_SECTION_$i</section>")
                         append("<section>LONG_PAGE_BOTTOM</section></body></html>")
                     }
+                    "/recording" -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;width:100%;height:100%;background:#ff00ff!important}#recording-proof{position:fixed;inset:0;background:#ff00ff;display:flex;align-items:center;justify-content:center;color:#111;font:32px sans-serif}</style></head><body><div id="recording-proof">SNAPSHOTS_RECORDING_PROOF</div></body></html>"""
                     "/capture-short" -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0}main{height:1350px;background:linear-gradient(to bottom,#ff0000 0%,#ff0000 33.33%,#00aa00 33.33%,#00aa00 66.66%,#0000ff 66.66%,#0000ff 100%);font:28px sans-serif}</style></head><body><main>CAPTURE_SHORT_TOP_MIDDLE_BOTTOM</main></body></html>"""
                     "/capture-medium" -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0}main{height:5200px;background:repeating-linear-gradient(to bottom,#f00 0px,#f00 650px,#0a0 650px,#0a0 1300px,#00f 1300px,#00f 1950px);font:28px sans-serif}</style></head><body><main>CAPTURE_MEDIUM_TOP_MIDDLE_BOTTOM</main></body></html>"""
                     "/capture-long" -> """<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0}main{height:18000px;background:repeating-linear-gradient(to bottom,#f00 0px,#f00 600px,#0a0 600px,#0a0 1200px,#00f 1200px,#00f 1800px);font:28px sans-serif}</style></head><body><main>CAPTURE_LONG_TOP_MIDDLE_BOTTOM</main></body></html>"""
