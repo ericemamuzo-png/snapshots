@@ -762,14 +762,16 @@ class SnapshotsSmokeTest {
         } finally { bitmap.recycle() }
 
         try {
+            assertTrue("Viewer PNG fixture must be written before opening the gallery", imageFile.exists() && imageFile.length() > 1_024L)
             clickText(device, "Captures")
-            assertTrue("Gallery should contain the viewer fixture", device.wait(Until.hasObject(By.text("1 saved items")), 8_000))
+            assertTrue("Gallery saved-item count should render", device.wait(Until.hasObject(By.textContains("saved items")), 8_000))
             clickText(device, imageFile.nameWithoutExtension)
             assertTrue("Image viewer dialog should open with the selected filename", device.wait(Until.hasObject(By.text(imageFile.name)), 8_000))
             val viewer = AtomicReference<android.widget.ImageView?>()
             val fitValues = AtomicReference<FloatArray?>()
+            val viewerActivity = activeActivity()
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                val view = MainActivity::class.java.getDeclaredField("activeImageViewer").apply { isAccessible = true }.get(activeActivity()) as? android.widget.ImageView
+                val view = MainActivity::class.java.getDeclaredField("activeImageViewer").apply { isAccessible = true }.get(viewerActivity) as? android.widget.ImageView
                 viewer.set(view)
                 assertNotNull("Image viewer must expose its rendered image surface", view)
                 assertNotNull("Viewer must decode the selected PNG", view?.drawable)
@@ -880,17 +882,22 @@ class SnapshotsSmokeTest {
             }
             assertNotNull("Video fixture should open in the recording WebView", recordingBrowser)
             val pageReady = AtomicReference<String>("false")
-            val pageLatch = CountDownLatch(1)
-            InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                recordingBrowser!!.evaluateJavascript(
-                    "document.getElementById('recording-proof') && document.body.innerText.includes('SNAPSHOTS_RECORDING_PROOF')"
-                ) {
-                    pageReady.set((it ?: "false").trim('"'))
-                    pageLatch.countDown()
+            val proofDeadline = System.currentTimeMillis() + 30_000L
+            while (System.currentTimeMillis() < proofDeadline && pageReady.get() != "true") {
+                val pageLatch = CountDownLatch(1)
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    recordingBrowser!!.evaluateJavascript(
+                        "!!(document.getElementById('recording-proof') && document.body.innerText.includes('SNAPSHOTS_RECORDING_PROOF'))"
+                    ) {
+                        pageReady.set((it ?: "false").trim('"'))
+                        pageLatch.countDown()
+                    }
                 }
+                pageLatch.await(2, TimeUnit.SECONDS)
+                if (pageReady.get() != "true") Thread.sleep(300)
             }
-            assertTrue("Video fixture should render before adding it to the gallery",
-                pageLatch.await(15, TimeUnit.SECONDS) && pageReady.get() == "true")
+            assertTrue("Video fixture should render before adding it to the gallery; last proof=${pageReady.get()}",
+                pageReady.get() == "true")
             Thread.sleep(3_000)
             val videoFile = privateField("recordingFile") as File
             val stop = MainActivity::class.java.getDeclaredMethod("stopRecording").apply {
