@@ -1497,6 +1497,11 @@ class SnapshotsSmokeTest {
                 InstrumentationRegistry.getInstrumentation().runOnMainSync { result.set(currentPlayer.currentPosition) }
                 return result.get()
             }
+            fun clickPlaybackControl() {
+                val playButton = privateField("activeVideoPlayButton") as? android.widget.Button
+                    ?: throw AssertionError("Playback control button must exist")
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { playButton.performClick() }
+            }
             fun waitForPlayback(expected: Boolean, timeoutMs: Long = 8_000L) {
                 val deadline = System.currentTimeMillis() + timeoutMs
                 while (System.currentTimeMillis() < deadline && videoPlaying() != expected) Thread.sleep(100)
@@ -1520,10 +1525,10 @@ class SnapshotsSmokeTest {
             assertTrue("Prepared player must report a positive video duration", player.duration > 0)
 
             // 4. Pause and resume controls must change the actual playback state.
-            device.findObject(By.text("Pause")).click()
+            clickPlaybackControl()
             waitForPlayback(false)
             assertTrue("Pause control must change its label to Play", device.wait(Until.hasObject(By.text("Play")), 2_000))
-            device.findObject(By.text("Play")).click()
+            clickPlaybackControl()
             waitForPlayback(true)
 
             // 5. The seek timeline must seek to a user-selected later position.
