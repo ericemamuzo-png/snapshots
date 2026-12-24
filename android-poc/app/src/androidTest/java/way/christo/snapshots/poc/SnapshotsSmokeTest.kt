@@ -1803,10 +1803,10 @@ class SnapshotsSmokeTest {
             // 1. Rapid navigation must settle on the latest requested page.
             loadFixture(device, server.url("/"))
             repeat(5) { index ->
-                setAddress(device, server.url(if (index % 2 == 0) "/second" else "/"))
+                setAddress(device, server.url(if (index % 2 == 0) "/" else "/second"))
                 clickText(device, "Go")
             }
-            assertTrue("Rapid navigation must settle on the latest page",
+            assertTrue("Rapid navigation must settle on the latest requested home page",
                 waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_HOME')", 20_000))
             assertTrue("Rapid navigation must leave the browser Ready",
                 waitForStatusContains("Ready", 10_000))
