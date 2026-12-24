@@ -1411,6 +1411,241 @@ class SnapshotsSmokeTest {
         }
     }
 
+    @Test
+    fun group8VideoViewerRunsAllFifteenChecks() {
+        val device = launchSnapshots()
+        openBrowser(device)
+        FixtureServer().use { server ->
+            loadFixture(device, server.url("/recording"))
+            val activity = activeActivity()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                MainActivity::class.java.getDeclaredMethod("startWebpageRecording").apply {
+                    isAccessible = true
+                    invoke(activity)
+                }
+            }
+            val captureReadyDeadline = System.currentTimeMillis() + 20_000
+            var captureReady = false
+            while (System.currentTimeMillis() < captureReadyDeadline && !captureReady) {
+                val capture = privateField("recordingWebView") as? android.webkit.WebView
+                if (capture != null) {
+                    val result = AtomicReference<String>("false")
+                    val latch = CountDownLatch(1)
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                        capture.evaluateJavascript(
+                            "document.getElementById('recording-proof') && document.body.innerText.includes('SNAPSHOTS_RECORDING_PROOF')"
+                        ) {
+                            result.set((it ?: "false").trim('"'))
+                            latch.countDown()
+                        }
+                    }
+                    captureReady = latch.await(4, TimeUnit.SECONDS) && result.get() == "true"
+                }
+                if (!captureReady) Thread.sleep(150)
+            }
+            assertTrue("Group 8 fixture webpage must load before recording", captureReady)
+            Thread.sleep(12_500)
+            val videoFile = privateField("recordingFile") as File
+            val stop = MainActivity::class.java.getDeclaredMethod("stopRecording").apply { isAccessible = true }
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { stop.invoke(activeActivity()) }
+            assertTrue("A usable MP4 fixture must be saved", videoFile.exists() && videoFile.length() > 1_024L)
+
+            val retriever = MediaMetadataRetriever()
+            val durationMs = try {
+                retriever.setDataSource(videoFile.absolutePath)
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            } finally {
+                retriever.release()
+            }
+            assertTrue("Video fixture must be long enough for seek and double-tap tests; duration=$durationMs", durationMs >= 10_000L)
+
+            // 1. Gallery thumbnail extraction must return a real decoded video frame.
+            val thumbnail = AtomicReference<android.graphics.Bitmap?>()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val method = MainActivity::class.java.getDeclaredMethod("createCaptureThumbnail", File::class.java, Boolean::class.javaPrimitiveType)
+                method.isAccessible = true
+                thumbnail.set(method.invoke(activeActivity(), videoFile, true) as? android.graphics.Bitmap)
+            }
+            assertNotNull("Video gallery thumbnail must decode from the saved MP4", thumbnail.get())
+            assertTrue("Video thumbnail must have visible dimensions", (thumbnail.get()?.width ?: 0) > 0 && (thumbnail.get()?.height ?: 0) > 0)
+            thumbnail.get()?.recycle()
+
+            fun openViewer(file: File = videoFile) {
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    MainActivity::class.java.getDeclaredMethod("openVideoCapture", File::class.java).apply {
+                        isAccessible = true
+                        invoke(activeActivity(), file)
+                    }
+                }
+            }
+            fun videoPlayer(): android.widget.VideoView =
+                privateField("activeVideoPlayer") as? android.widget.VideoView
+                    ?: throw AssertionError("Active video player reference must exist")
+            fun videoPlaying(): Boolean {
+                val result = AtomicReference<Boolean>(false)
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { result.set(videoPlayer().isPlaying) }
+                return result.get()
+            }
+            fun videoPosition(): Int {
+                val result = AtomicReference<Int>(0)
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { result.set(videoPlayer().currentPosition) }
+                return result.get()
+            }
+            fun waitForPlayback(expected: Boolean, timeoutMs: Long = 8_000L) {
+                val deadline = System.currentTimeMillis() + timeoutMs
+                while (System.currentTimeMillis() < deadline && videoPlaying() != expected) Thread.sleep(100)
+                assertTrue("Video playback state should become $expected", videoPlaying() == expected)
+            }
+            fun dismissViewer() {
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    (privateField("activeVideoDialog") as? android.app.Dialog)?.dismiss()
+                }
+                Thread.sleep(250)
+            }
+
+            // 2. Opening a saved MP4 must show the dedicated video viewer.
+            openViewer()
+            assertTrue("Dedicated video viewer dialog must be visible",
+                (privateField("activeVideoDialog") as? android.app.Dialog)?.isShowing == true)
+            assertTrue("Viewer must expose playback controls", device.wait(Until.hasObject(By.text("Pause")), 8_000))
+
+            // 3. A valid recording must start and decode in the viewer.
+            waitForPlayback(true)
+            val player = videoPlayer()
+            assertTrue("Prepared player must report a positive video duration", player.duration > 0)
+
+            // 4. Pause and resume controls must change the actual playback state.
+            device.findObject(By.text("Pause")).click()
+            waitForPlayback(false)
+            assertTrue("Pause control must change its label to Play", device.wait(Until.hasObject(By.text("Play")), 2_000))
+            device.findObject(By.text("Play")).click()
+            waitForPlayback(true)
+
+            // 5. The seek timeline must seek to a user-selected later position.
+            val seekObject = device.findObject(By.clazz("android.widget.SeekBar"))
+                ?: throw AssertionError("Video timeline SeekBar must be visible")
+            val seekBounds = seekObject.visibleBounds
+            device.click(seekBounds.left + (seekBounds.width() * 0.72f).toInt(), seekBounds.centerY())
+            val seekDeadline = System.currentTimeMillis() + 3_000
+            while (System.currentTimeMillis() < seekDeadline && videoPosition() < 3_000) Thread.sleep(100)
+            assertTrue("Timeline interaction must move playback forward; position=${videoPosition()}", videoPosition() >= 3_000)
+
+            // 6. Double-tapping the right side advances playback.
+            val videoBounds = device.findObject(By.clazz("android.widget.VideoView"))?.visibleBounds
+                ?: throw AssertionError("Video surface must be visible for gesture testing")
+            val beforeForwardDoubleTap = videoPosition()
+            device.click(videoBounds.left + videoBounds.width() * 3 / 4, videoBounds.centerY())
+            Thread.sleep(90)
+            device.click(videoBounds.left + videoBounds.width() * 3 / 4, videoBounds.centerY())
+            Thread.sleep(350)
+            assertTrue("Right-side double tap must seek forward", videoPosition() > beforeForwardDoubleTap + 2_000)
+
+            // 7. Playback speed can be increased above normal speed.
+            device.findObject(By.text("1.0×")).click()
+            assertTrue("Speed control must expose an increased speed", device.wait(Until.hasObject(By.text("1.25×")), 2_000))
+            val mediaPlayer = privateField("activeVideoMediaPlayer") as? android.media.MediaPlayer
+                ?: throw AssertionError("Prepared MediaPlayer reference must be available")
+            assertTrue("Increased speed must be applied to MediaPlayer",
+                android.os.Build.VERSION.SDK_INT < 23 || mediaPlayer.playbackParams.speed > 1f)
+
+            // 8. Playback speed can be decreased back through the available speed steps.
+            repeat(5) {
+                val speedButton = device.findObject(By.clazz("android.widget.Button").textContains("×"))
+                    ?: throw AssertionError("Playback speed button must remain available")
+                speedButton.click()
+                Thread.sleep(100)
+            }
+            assertTrue("Speed selector must cycle through lower speeds and return to normal",
+                device.wait(Until.hasObject(By.text("1.0×")), 2_000))
+
+            // 9. The displayed speed and actual playback parameters must agree.
+            device.findObject(By.text("1.0×")).click()
+            val selectedSpeedLabel = device.findObject(By.text("1.25×"))
+            assertNotNull("Selected playback speed must be reflected in the control label", selectedSpeedLabel)
+            assertTrue("Displayed 1.25× must match the applied playback rate",
+                android.os.Build.VERSION.SDK_INT < 23 || kotlin.math.abs(mediaPlayer.playbackParams.speed - 1.25f) < 0.01f)
+
+            // 10. Duration and progress must remain synchronized with the media timeline.
+            val activeSeek = privateField("activeVideoSeekBar") as? android.widget.SeekBar
+                ?: throw AssertionError("Active timeline reference must exist")
+            assertEquals("Timeline maximum must equal media duration", player.duration, activeSeek.max)
+            Thread.sleep(700)
+            assertTrue("Timeline progress must advance while video is playing", activeSeek.progress > 0)
+            val timeText = (activeSeek.parent as? android.view.ViewGroup)
+                ?.let { group -> (0 until group.childCount).mapNotNull { group.getChildAt(it) as? android.widget.TextView }.firstOrNull() }
+            assertTrue("Elapsed/total duration text must be displayed",
+                timeText?.text?.toString()?.contains("/") == true)
+
+            // 11. The viewer must fit and expose controls in both portrait and landscape.
+            dismissViewer()
+            device.setOrientationLeft()
+            openViewer()
+            assertTrue("Landscape viewer must open with controls", device.wait(Until.hasObject(By.text("Pause")), 8_000))
+            assertTrue("Landscape viewer dialog must remain within the display",
+                (privateField("activeVideoDialog") as android.app.Dialog).window?.decorView?.height ?: 0 <= device.displayHeight)
+            dismissViewer()
+            device.setOrientationNatural()
+            openViewer()
+            assertTrue("Portrait viewer must reopen with controls", device.wait(Until.hasObject(By.text("Pause")), 8_000))
+            dismissViewer()
+
+            // 12. Back navigation must close the viewer and return to the capture gallery.
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                MainActivity::class.java.getDeclaredMethod("showCaptureLibrary").apply {
+                    isAccessible = true
+                    invoke(activeActivity())
+                }
+            }
+            openViewer()
+            device.pressBack()
+            Thread.sleep(250)
+            assertTrue("Back must close the viewer without leaving the gallery",
+                privateField("currentPage") == "captures" &&
+                    (privateField("activeVideoDialog") as? android.app.Dialog)?.isShowing != true)
+
+            // 13. Reopening a saved video must create a fresh playable session.
+            openViewer()
+            assertTrue("Repeated playback must reopen the video viewer", device.wait(Until.hasObject(By.text("Pause")), 8_000))
+            waitForPlayback(true)
+            dismissViewer()
+
+            // 14. A corrupt or unsupported MP4 must show a controlled error instead of crashing.
+            val corrupt = File(activeActivity().cacheDir, "snapshots-corrupt-video.mp4").apply {
+                writeText("not a valid mp4 container")
+            }
+            openViewer(corrupt)
+            val errorDeadline = System.currentTimeMillis() + 8_000
+            var errorVisible = false
+            while (System.currentTimeMillis() < errorDeadline && !errorVisible) {
+                val label = privateField("activeVideoErrorLabel") as? android.widget.TextView
+                errorVisible = label?.visibility == android.view.View.VISIBLE
+                if (!errorVisible) Thread.sleep(100)
+            }
+            assertTrue("Unsupported video must produce a visible playback error", errorVisible)
+            dismissViewer()
+            corrupt.delete()
+
+            // 15. Returning from a background interruption must resume previously playing media.
+            openViewer()
+            waitForPlayback(true)
+            device.pressHome()
+            Thread.sleep(500)
+            val relaunch = InstrumentationRegistry.getInstrumentation().targetContext.packageManager
+                .getLaunchIntentForPackage(InstrumentationRegistry.getInstrumentation().targetContext.packageName)
+                ?: throw AssertionError("Snapshots relaunch intent must exist")
+            relaunch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            InstrumentationRegistry.getInstrumentation().targetContext.startActivity(relaunch)
+            val foregroundDeadline = System.currentTimeMillis() + 8_000
+            while (System.currentTimeMillis() < foregroundDeadline &&
+                (device.currentPackageName != InstrumentationRegistry.getInstrumentation().targetContext.packageName || !videoPlaying())) {
+                Thread.sleep(150)
+            }
+            assertTrue("Playback should resume after returning to the foreground", videoPlaying())
+            dismissViewer()
+            videoFile.delete()
+        }
+    }
+
     private class FixtureServer : AutoCloseable {
         private val server = ServerSocket(0)
         @Volatile private var running = true
