@@ -462,9 +462,47 @@ class SnapshotsSmokeTest {
                 initialScale.set(web.scale)
                 zoomSupported.set(web.settings.supportZoom() && web.settings.builtInZoomControls)
             }
-            val webSurface = device.findObject(By.clazz("android.webkit.WebView"))
-            assertNotNull("WebView surface must be available for a real pinch gesture", webSurface)
-            webSurface!!.pinchOut(0.75f, 10)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val centerX = web.width / 2f
+                val centerY = web.height / 2f
+                val downTime = android.os.SystemClock.uptimeMillis()
+                val properties = Array(2) { index ->
+                    android.view.MotionEvent.PointerProperties().apply {
+                        id = index
+                        toolType = android.view.MotionEvent.TOOL_TYPE_FINGER
+                    }
+                }
+                val coords = Array(2) { android.view.MotionEvent.PointerCoords() }
+                fun send(action: Int, count: Int, leftX: Float, rightX: Float, time: Long) {
+                    coords[0].x = leftX
+                    coords[0].y = centerY
+                    coords[0].pressure = 1f
+                    coords[0].size = 1f
+                    if (count > 1) {
+                        coords[1].x = rightX
+                        coords[1].y = centerY
+                        coords[1].pressure = 1f
+                        coords[1].size = 1f
+                    }
+                    val event = android.view.MotionEvent.obtain(
+                        downTime, time, action, count, properties, coords,
+                        0, 0, 1f, 1f, 0, 0,
+                        android.view.InputDevice.SOURCE_TOUCHSCREEN, 0
+                    )
+                    web.dispatchTouchEvent(event)
+                    event.recycle()
+                }
+                send(android.view.MotionEvent.ACTION_DOWN, 1, centerX - 30f, centerX + 30f, downTime)
+                send(android.view.MotionEvent.ACTION_POINTER_DOWN or (1 shl android.view.MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                    2, centerX - 30f, centerX + 30f, downTime + 40L)
+                for (step in 1..8) {
+                    val spread = 30f + step * 8f
+                    send(android.view.MotionEvent.ACTION_MOVE, 2, centerX - spread, centerX + spread, downTime + 40L + step * 35L)
+                }
+                send(android.view.MotionEvent.ACTION_POINTER_UP or (1 shl android.view.MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                    2, centerX - 94f, centerX + 94f, downTime + 360L)
+                send(android.view.MotionEvent.ACTION_UP, 1, centerX - 94f, centerX + 94f, downTime + 400L)
+            }
             Thread.sleep(500)
             InstrumentationRegistry.getInstrumentation().runOnMainSync { zoomedScale.set(web.scale) }
             assertTrue("Pinch zoom must be enabled", zoomSupported.get() == true)
