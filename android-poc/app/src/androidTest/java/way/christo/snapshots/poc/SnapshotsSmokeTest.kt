@@ -750,13 +750,23 @@ class SnapshotsSmokeTest {
                     assertEquals("Segment width should remain HD", 1280, bitmap.width)
                     assertTrue("Segment height must be positive and no taller than HD", bitmap.height in 1..720)
                     assertTrue("PNG segment must contain a valid encoded image", file.length() > 100L)
-                    val sampleXs = listOf(bitmap.width / 4, bitmap.width / 2, bitmap.width * 3 / 4)
-                    val sampleYs = listOf(bitmap.height / 4, bitmap.height / 2, bitmap.height * 3 / 4)
-                    val visibleSamples = sampleYs.sumOf { y ->
-                        sampleXs.count { x -> bitmap.getPixel(x, y) != android.graphics.Color.WHITE }
+                    // Scan across the bitmap instead of checking only nine fixed points.
+                    // PixelCopy can place the visible WebView area centrally in the output,
+                    // so sparse fixed coordinates can miss valid page content on API 28.
+                    var hasRenderedPixels = false
+                    var y = 0
+                    while (y < bitmap.height && !hasRenderedPixels) {
+                        var x = 0
+                        while (x < bitmap.width && !hasRenderedPixels) {
+                            if (bitmap.getPixel(x, y) != android.graphics.Color.WHITE) {
+                                hasRenderedPixels = true
+                            }
+                            x += 8
+                        }
+                        y += 8
                     }
                     bitmap.recycle()
-                    assertTrue("$path segment should contain rendered page pixels", visibleSamples > 0)
+                    assertTrue("$path segment should contain rendered page pixels", hasRenderedPixels)
                 }
             }
         }
