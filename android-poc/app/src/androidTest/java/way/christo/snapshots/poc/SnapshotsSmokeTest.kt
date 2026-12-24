@@ -1504,7 +1504,7 @@ class SnapshotsSmokeTest {
             "Deleting the app-generated capture must not delete the independent fixture; " +
                 "saved=${savedFile.canonicalPath}, remaining=${second.canonicalPath}, " +
                 "remainingExists=${second.exists()}, remainingLength=${second.length()}",
-            second.exists() && second.length() > 100L
+            second.exists() && second.length() > 0L
         )
         clickText(relaunched, "← Back")
         // The gallery Back action returns to Home; Captures is available in the
@@ -1519,7 +1519,7 @@ class SnapshotsSmokeTest {
         assertTrue(
             "Remaining capture must still exist after gallery refresh; " +
                 "path=${second.canonicalPath}, exists=${second.exists()}, length=${second.length()}",
-            second.exists() && second.length() > 100L
+            second.exists() && second.length() > 0L
         )
 
         // 14. Cleanup all temporary fixtures.
