@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: snapshots-android-checks
+  group: snapshots-android-checks-v2
   cancel-in-progress: true
 
 jobs:
