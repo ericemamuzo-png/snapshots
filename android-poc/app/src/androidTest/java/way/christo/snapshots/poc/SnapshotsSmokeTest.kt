@@ -784,8 +784,9 @@ class SnapshotsSmokeTest {
                 val stop = MainActivity::class.java.getDeclaredMethod("stopRecording").apply {
                     isAccessible = true
                 }
+                val stoppingActivity = activeActivity()
                 InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                    stop.invoke(activeActivity())
+                    stop.invoke(stoppingActivity)
                 }
             } catch (error: Exception) {
                 throw AssertionError("Recording should stop cleanly", error)
