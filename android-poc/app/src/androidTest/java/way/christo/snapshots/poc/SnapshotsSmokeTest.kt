@@ -744,8 +744,8 @@ class SnapshotsSmokeTest {
                 assertTrue("$path should produce multiple segments", files.size >= minimumSegments)
                 files.forEach { file ->
                     val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
-                    assertNotNull("$path segment must decode: ${file.name}", bitmap)
-                    assertEquals("Segment width should remain HD", 1280, bitmap!!.width)
+                        ?: throw AssertionError("$path segment must decode: ${file.name}")
+                    assertEquals("Segment width should remain HD", 1280, bitmap.width)
                     assertTrue("Segment height must be positive and no taller than HD", bitmap.height in 1..720)
                     bitmap.recycle()
                     assertTrue("PNG segment must not be empty", file.length() > 1_000)
@@ -761,15 +761,15 @@ class SnapshotsSmokeTest {
         FixtureServer().use { server ->
             val files = captureFullPageFixture(device, server.url("/capture-long"))
             val last = android.graphics.BitmapFactory.decodeFile(files.last().absolutePath)
-            assertNotNull("Final segment must decode", last)
+                ?: throw AssertionError("Final segment must decode")
             assertTrue(
-                "Final segment must crop the repeated viewport area instead of duplicating it; final height=${last!!.height}",
+                "Final segment must crop the repeated viewport area instead of duplicating it; final height=${last.height}",
                 last.height < 720
             )
             files.dropLast(1).forEach { file ->
                 val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
-                assertNotNull("Intermediate segment must decode", bitmap)
-                assertEquals("Intermediate segments should retain full height", 720, bitmap!!.height)
+                    ?: throw AssertionError("Intermediate segment must decode")
+                assertEquals("Intermediate segments should retain full height", 720, bitmap.height)
                 bitmap.recycle()
             }
             last.recycle()
@@ -787,8 +787,8 @@ class SnapshotsSmokeTest {
             assertTrue("Quality fixture should produce at least one segment", files.isNotEmpty())
             files.forEach { file ->
                 val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
-                assertNotNull("Saved PNG must be decodable: ${file.name}", bitmap)
-                assertEquals(1280, bitmap!!.width)
+                    ?: throw AssertionError("Saved PNG must be decodable: ${file.name}")
+                assertEquals(1280, bitmap.width)
                 assertTrue(bitmap.height > 0)
                 val center = bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)
                 assertTrue("Rendered content should not be entirely blank white",
