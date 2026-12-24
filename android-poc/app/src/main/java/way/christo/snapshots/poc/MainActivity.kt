@@ -249,20 +249,23 @@ class MainActivity : Activity() {
             overScrollMode = View.OVER_SCROLL_NEVER
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                    // Some WebView versions emit a follow-up start for their internal error page.
-                    // Only a different HTTP(S) destination clears the previous navigation failure.
+                    // Internal error documents must not clear the failure for the requested URL.
                     if (!url.isNullOrBlank() &&
-                        (url.startsWith("http://") || url.startsWith("https://")) &&
-                        url != failedMainFrameUrl) {
-                        mainFrameLoadFailed = false
-                        failedMainFrameUrl = null
+                        (url.startsWith("http://") || url.startsWith("https://"))) {
+                        if (url != failedMainFrameUrl) {
+                            mainFrameLoadFailed = false
+                            failedMainFrameUrl = null
+                        }
+                        address.setText(url)
                     }
                     status.text = "Loading website…"
                 }
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    if (!url.isNullOrBlank()) address.setText(url)
-                    // A failed destination must not be reported Ready by a later finish callback.
-                    if (mainFrameLoadFailed && (failedMainFrameUrl.isNullOrBlank() || failedMainFrameUrl == url)) return
+                    if (!url.isNullOrBlank() && (url.startsWith("http://") || url.startsWith("https://"))) {
+                        address.setText(url)
+                    }
+                    // A failed destination must not be reported Ready by any later finish callback.
+                    if (mainFrameLoadFailed) return
                     applyViewportLayout()
                     enforceDesktopViewport(webView) {
                         // Give the viewport meta change time to trigger a responsive relayout.
