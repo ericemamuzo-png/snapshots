@@ -1,6 +1,7 @@
 package way.christo.snapshots.poc
 
 import android.media.MediaMetadataRetriever
+import android.media.MediaExtractor
 import android.os.Environment
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -807,6 +808,32 @@ class SnapshotsSmokeTest {
                 )
                 assertTrue("Recording should contain at least 1.5 seconds of video; duration=$duration ms",
                     duration >= 1_500L)
+
+                val extractor = MediaExtractor()
+                try {
+                    extractor.setDataSource(output.absolutePath)
+                    val videoTrack = (0 until extractor.trackCount).firstOrNull { index ->
+                        extractor.getTrackFormat(index).getString(android.media.MediaFormat.KEY_MIME)
+                            ?.startsWith("video/") == true
+                    } ?: throw AssertionError("MP4 must contain a video track")
+                    extractor.selectTrack(videoTrack)
+                    var encodedFrames = 0
+                    while (extractor.sampleTime >= 0L) {
+                        encodedFrames++
+                        if (!extractor.advance()) break
+                    }
+                    val averageFps = encodedFrames * 1_000f / duration
+                    android.util.Log.i(
+                        "SnapshotsRecordingDiag",
+                        "encodedFrames=$encodedFrames averageFps=$averageFps"
+                    )
+                    assertTrue(
+                        "Recording should average at least 15 fps; frames=$encodedFrames duration=$duration ms fps=$averageFps",
+                        averageFps >= 15f
+                    )
+                } finally {
+                    extractor.release()
+                }
 
                 val frame = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST)
                     ?: throw AssertionError("Saved MP4 must contain a decodable video frame")
