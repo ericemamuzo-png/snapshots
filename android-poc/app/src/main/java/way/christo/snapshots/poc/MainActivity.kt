@@ -88,6 +88,7 @@ class MainActivity : Activity() {
     private var activeVideoPlaybackRequested = false
     private var requestedMainFrameUrl: String? = null
 
+    @Suppress("DEPRECATION") // Legacy system-bar APIs remain required on Android 9–14.
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1150,6 +1151,7 @@ class MainActivity : Activity() {
      * The virtual display is connected only to MediaRecorder's surface: it never
      * mirrors the phone display or captures Snapshots controls/system UI.
      */
+    @Suppress("DEPRECATION") // MediaRecorder(Context) is API 31+; keep the Android 9–10 fallback.
     private fun startWebpageRecording() {
         if (recording || virtualDisplay != null) return
         val sourceUrl = webView.url ?: return
@@ -1590,6 +1592,7 @@ class MainActivity : Activity() {
         }
     }
 
+    @Deprecated("Handled through the Activity back navigation callback")
     override fun onBackPressed() {
         if (recording) {
             stopRecording()
@@ -1597,7 +1600,7 @@ class MainActivity : Activity() {
         }
         when (currentPage) {
             "browser" -> if (webView.canGoBack()) webView.goBack() else showHome()
-            "home" -> super.onBackPressed()
+            "home" -> finish()
             else -> showHome()
         }
     }
