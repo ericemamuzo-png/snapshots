@@ -733,6 +733,88 @@ class SnapshotsSmokeTest {
     }
 
     @Test
+    fun webpageRecordingFollowsBrowserScrollGestures() {
+        val device = launchSnapshots()
+        openBrowser(device)
+        FixtureServer().use { server ->
+            loadFixture(device, server.url("/long"))
+            val activity = activeActivity()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                MainActivity::class.java.getDeclaredField("chosenWidth").apply {
+                    isAccessible = true
+                    setInt(activity, 1280)
+                }
+                MainActivity::class.java.getDeclaredField("chosenHeight").apply {
+                    isAccessible = true
+                    setInt(activity, 720)
+                }
+                MainActivity::class.java.getDeclaredMethod("startWebpageRecording").apply {
+                    isAccessible = true
+                    invoke(activity)
+                }
+            }
+
+            val capture = privateField("recordingWebView") as? android.webkit.WebView
+                ?: throw AssertionError("Private recording WebView must be created")
+            val captureReady = AtomicReference<String>("false")
+            val readyLatch = CountDownLatch(1)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                capture.evaluateJavascript("document.body && document.body.innerText.includes('LONG_PAGE_TOP')") {
+                    captureReady.set((it ?: "false").trim('"'))
+                    readyLatch.countDown()
+                }
+            }
+            assertTrue("Recording WebView should load the long webpage",
+                readyLatch.await(15, TimeUnit.SECONDS) && captureReady.get() == "true")
+
+            val mainSurface = device.findObject(By.clazz("android.webkit.WebView"))
+                ?: throw AssertionError("Main browser WebView must be visible")
+            assertTrue("Main webpage should accept a scroll gesture", mainSurface.swipeUp(20))
+
+            val scrollDeadline = System.currentTimeMillis() + 10_000
+            var mainScrollY = 0
+            var recordingScrollY = 0
+            while (System.currentTimeMillis() < scrollDeadline &&
+                (mainScrollY <= 0 || recordingScrollY <= 0)) {
+                mainScrollY = pageJs("window.scrollY || document.documentElement.scrollTop")
+                    .trim('"').toFloatOrNull()?.toInt() ?: 0
+                val result = AtomicReference<String>("0")
+                val latch = CountDownLatch(1)
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    capture.evaluateJavascript("window.scrollY || document.documentElement.scrollTop") {
+                        result.set((it ?: "0").trim('"'))
+                        latch.countDown()
+                    }
+                }
+                if (latch.await(3, TimeUnit.SECONDS)) {
+                    recordingScrollY = result.get().toFloatOrNull()?.toInt() ?: 0
+                }
+                if (mainScrollY <= 0 || recordingScrollY <= 0) Thread.sleep(150)
+            }
+
+            val output = privateField("recordingFile") as File
+            try {
+                assertTrue("Browser WebView should scroll; scrollY=$mainScrollY", mainScrollY > 0)
+                assertTrue(
+                    "Private recording WebView must receive the same browser scroll gesture; scrollY=$recordingScrollY",
+                    recordingScrollY > 0
+                )
+                Thread.sleep(2_000)
+            } finally {
+                val stop = MainActivity::class.java.getDeclaredMethod("stopRecording").apply {
+                    isAccessible = true
+                }
+                val stoppingActivity = activeActivity()
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    stop.invoke(stoppingActivity)
+                }
+            }
+            assertTrue("Gesture recording should produce a valid MP4", output.exists() && output.length() > 1_024L)
+            output.delete()
+        }
+    }
+
+    @Test
     fun webpageRecordingProducesDecodableMp4WithWebsitePixelsOnly() {
         val device = launchSnapshots()
         openBrowser(device)
