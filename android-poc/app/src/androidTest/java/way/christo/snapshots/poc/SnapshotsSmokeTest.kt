@@ -789,9 +789,9 @@ class SnapshotsSmokeTest {
             // Use UiAutomator's real multi-pointer injection rather than dispatching
             // synthetic MotionEvents directly to the View. Direct dispatch bypasses
             // the input pipeline and produced no ScaleGestureDetector callback.
-            val imageSurface = device.findObject(By.clazz("android.widget.ImageView"))
+            val imageSurface = device.findObject(By.desc(imageFile.name))
             assertNotNull("Image viewer surface must be discoverable for a real pinch gesture", imageSurface)
-            imageSurface.pinchOpen(85f, 30)
+            imageSurface.pinchOpen(0.85f, 30)
             device.waitForIdle()
             android.os.SystemClock.sleep(350)
             val zoomValues = AtomicReference<FloatArray>()
