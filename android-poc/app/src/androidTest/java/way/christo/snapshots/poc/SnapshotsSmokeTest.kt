@@ -394,9 +394,10 @@ class SnapshotsSmokeTest {
                 pageJs("document.documentElement.scrollWidth > document.documentElement.clientWidth && document.getElementById('wide').scrollWidth >= 1800"))
 
             // Exercise the same touch path a user uses, rather than relying only on JS scrollTo.
-            val web = device.findObject(By.clazz("android.webkit.WebView"))
-            assertNotNull("Webpage surface should be present for horizontal gesture", web)
-            val bounds = web!!.visibleBounds
+            val webObject = device.findObject(By.clazz("android.webkit.WebView"))
+            assertNotNull("Webpage surface should be present for horizontal gesture", webObject)
+            val bounds = webObject!!.visibleBounds
+            val web = privateField("webView") as android.webkit.WebView
             val gestureY = bounds.centerY()
             device.swipe(bounds.right - 24, gestureY, bounds.left + 24, gestureY, 24)
             Thread.sleep(400)
