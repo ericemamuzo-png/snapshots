@@ -35,6 +35,10 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
 import android.graphics.Color
 import android.graphics.BitmapFactory
 import android.graphics.drawable.GradientDrawable
@@ -769,10 +773,38 @@ class MainActivity : Activity() {
         return "snapshots-$stamp.$ext"
     }
 
-    // Keep API 28 WebView on a software layer from initialization. Switching
-    // layers immediately before draw is too late for the compositor to rebuild it.
-    private fun drawWebViewForSnapshot(canvas: Canvas) {
-        webView.draw(canvas)
+    // Android 9's WebView can return a blank bitmap from View.draw(Canvas).
+    // PixelCopy captures the already-composited WebView pixels from the app window.
+    // Newer Android versions retain the direct draw path, which is covered by CI.
+    private fun captureWebViewBitmap(onCaptured: (Bitmap?) -> Unit) {
+        if (webView.width <= 0 || webView.height <= 0) {
+            onCaptured(null)
+            return
+        }
+        val bitmap = Bitmap.createBitmap(webView.width, webView.height, Bitmap.Config.ARGB_8888)
+        if (android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.P) {
+            val location = IntArray(2)
+            webView.getLocationInWindow(location)
+            val source = Rect(
+                location[0], location[1],
+                location[0] + webView.width, location[1] + webView.height
+            )
+            PixelCopy.request(window, source, bitmap, { result ->
+                if (result == PixelCopy.SUCCESS) onCaptured(bitmap)
+                else {
+                    bitmap.recycle()
+                    onCaptured(null)
+                }
+            }, Handler(Looper.getMainLooper()))
+        } else {
+            try {
+                webView.draw(Canvas(bitmap))
+                onCaptured(bitmap)
+            } catch (error: Exception) {
+                bitmap.recycle()
+                onCaptured(null)
+            }
+        }
     }
 
     private fun saveViewportSnapshot() {
@@ -780,16 +812,32 @@ class MainActivity : Activity() {
             toast("Open a webpage before taking a snapshot.")
             return
         }
-        val bitmap = Bitmap.createBitmap(chosenWidth, chosenHeight, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.WHITE)
-        val scale = minOf(chosenWidth.toFloat() / webView.width, chosenHeight.toFloat() / webView.height)
-        canvas.save()
-        canvas.translate((chosenWidth - webView.width * scale) / 2f, (chosenHeight - webView.height * scale) / 2f)
-        canvas.scale(scale, scale)
-        drawWebViewForSnapshot(canvas)
-        canvas.restore()
-        saveBitmap(bitmap)
+        status.text = "Capturing webpage…"
+        captureWebViewBitmap { pageBitmap ->
+            if (pageBitmap == null) {
+                status.text = "Snapshot failed"
+                toast("Could not capture the webpage. Try again.")
+                return@captureWebViewBitmap
+            }
+            try {
+                val bitmap = Bitmap.createBitmap(chosenWidth, chosenHeight, Bitmap.Config.ARGB_8888)
+                try {
+                    val canvas = Canvas(bitmap)
+                    canvas.drawColor(Color.WHITE)
+                    val scale = minOf(chosenWidth.toFloat() / webView.width, chosenHeight.toFloat() / webView.height)
+                    canvas.save()
+                    canvas.translate((chosenWidth - webView.width * scale) / 2f, (chosenHeight - webView.height * scale) / 2f)
+                    canvas.scale(scale, scale)
+                    canvas.drawBitmap(pageBitmap, 0f, 0f, null)
+                    canvas.restore()
+                    saveBitmap(bitmap)
+                } finally {
+                    bitmap.recycle()
+                }
+            } finally {
+                pageBitmap.recycle()
+            }
+        }
     }
 
     private fun saveFullPageSnapshot() {
@@ -886,35 +934,48 @@ class MainActivity : Activity() {
                                                 webView.height / cssViewportHeight * scale)
                                                 .toInt().coerceIn(0, chosenHeight - 1)
                                             val outputHeight = (chosenHeight - overlapPixels).coerceAtLeast(1)
-                                            val bitmap = Bitmap.createBitmap(chosenWidth, outputHeight, Bitmap.Config.ARGB_8888)
-                                            try {
-                                                val canvas = Canvas(bitmap)
-                                                canvas.drawColor(Color.WHITE)
-                                                canvas.save()
-                                                canvas.translate(
-                                                    (chosenWidth - webView.width * scale) / 2f,
-                                                    (chosenHeight - webView.height * scale) / 2f - overlapPixels
-                                                )
-                                                canvas.scale(scale, scale)
-                                                drawWebViewForSnapshot(canvas)
-                                                canvas.restore()
-
-                                                val file = File(
-                                                    outputDirectory("image"),
-                                                    "$base-part-${(index + 1).toString().padStart(3, '0')}.png"
-                                                )
-                                                FileOutputStream(file).use {
-                                                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) {
-                                                        throw IllegalStateException("Could not encode screenshot segment.")
-                                                    }
+                                            captureWebViewBitmap { pageBitmap ->
+                                                if (pageBitmap == null) {
+                                                    finish("Full-page capture failed: WebView pixels unavailable.", false)
+                                                    return@captureWebViewBitmap
                                                 }
-                                                saved++
-                                            } finally {
-                                                bitmap.recycle()
+                                                try {
+                                                    val bitmap = Bitmap.createBitmap(chosenWidth, outputHeight, Bitmap.Config.ARGB_8888)
+                                                    try {
+                                                        val canvas = Canvas(bitmap)
+                                                        canvas.drawColor(Color.WHITE)
+                                                        canvas.save()
+                                                        canvas.translate(
+                                                            (chosenWidth - webView.width * scale) / 2f,
+                                                            (chosenHeight - webView.height * scale) / 2f - overlapPixels
+                                                        )
+                                                        canvas.scale(scale, scale)
+                                                        canvas.drawBitmap(pageBitmap, 0f, 0f, null)
+                                                        canvas.restore()
+
+                                                        val file = File(
+                                                            outputDirectory("image"),
+                                                            "$base-part-${(index + 1).toString().padStart(3, '0')}.png"
+                                                        )
+                                                        FileOutputStream(file).use {
+                                                            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) {
+                                                                throw IllegalStateException("Could not encode screenshot segment.")
+                                                            }
+                                                        }
+                                                        saved++
+                                                    } finally {
+                                                        bitmap.recycle()
+                                                    }
+                                                } catch (error: Exception) {
+                                                    finish("Full-page capture stopped: ${error.message}", false)
+                                                    return@captureWebViewBitmap
+                                                } finally {
+                                                    pageBitmap.recycle()
+                                                }
+                                                index++
+                                                status.text = "Capturing webpage · $index/$count"
+                                                captureNext()
                                             }
-                                            index++
-                                            status.text = "Capturing webpage · $index/$count"
-                                            captureNext()
                                         } catch (error: Exception) {
                                             finish("Full-page capture stopped: ${error.message}", false)
                                         }
