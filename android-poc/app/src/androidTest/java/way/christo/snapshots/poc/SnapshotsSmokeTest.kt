@@ -765,7 +765,7 @@ class SnapshotsSmokeTest {
             clickText(device, "Captures")
             assertTrue("Gallery should contain the viewer fixture", device.wait(Until.hasObject(By.text("1 saved items")), 8_000))
             clickText(device, imageFile.nameWithoutExtension)
-            assertTrue("Image viewer dialog should open with the selected filename", device.wait(Until.hasObject(By.text(imageFile.name),), 8_000))
+            assertTrue("Image viewer dialog should open with the selected filename", device.wait(Until.hasObject(By.text(imageFile.name)), 8_000))
             val viewer = AtomicReference<android.widget.ImageView?>()
             val fitValues = AtomicReference<FloatArray?>()
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
