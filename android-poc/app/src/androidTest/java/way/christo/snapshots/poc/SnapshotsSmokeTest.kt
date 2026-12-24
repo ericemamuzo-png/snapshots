@@ -1008,15 +1008,28 @@ class SnapshotsSmokeTest {
             val capture = privateField("recordingWebView") as? android.webkit.WebView
                 ?: throw AssertionError("Private recording WebView must be created")
             val captureReady = AtomicReference<String>("false")
-            val readyLatch = CountDownLatch(1)
-            InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                capture.evaluateJavascript("document.body && document.body.innerText.includes('LONG_PAGE_TOP')") {
-                    captureReady.set((it ?: "false").trim('"'))
-                    readyLatch.countDown()
+            val readyDeadline = System.currentTimeMillis() + 25_000
+            var captureDiagnostics = "URL unavailable"
+            while (System.currentTimeMillis() < readyDeadline && captureReady.get() != "true") {
+                val readyLatch = CountDownLatch(1)
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    capture.evaluateJavascript(
+                        "!!(document.body && document.body.innerText.includes('LONG_PAGE_TOP'))"
+                    ) {
+                        captureReady.set((it ?: "false").trim('"'))
+                        readyLatch.countDown()
+                    }
+                    captureDiagnostics = "url=${capture.url}, progress=${capture.progress}"
                 }
+                assertTrue("Recording WebView JavaScript evaluation should complete",
+                    readyLatch.await(5, TimeUnit.SECONDS))
+                if (captureReady.get() != "true") Thread.sleep(200)
             }
-            assertTrue("Recording WebView should load the long webpage",
-                readyLatch.await(15, TimeUnit.SECONDS) && captureReady.get() == "true")
+            assertTrue(
+                "Recording WebView should load the long webpage within 25 seconds; " +
+                    "$captureDiagnostics",
+                captureReady.get() == "true"
+            )
 
             val mainSurface = device.findObject(By.clazz("android.webkit.WebView"))
                 ?: throw AssertionError("Main browser WebView must be visible")
