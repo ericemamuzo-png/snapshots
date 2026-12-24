@@ -132,7 +132,7 @@ class SnapshotsSmokeTest {
         val result = AtomicReference<String>()
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val list = web.copyBackForwardList()
-            result.set("canGoBack=${web.canGoBack()}, size=${list.size}, index=${list.currentIndex}, current=${list.currentItem?.url}")
+            result.set("canGoBack=${web.canGoBack()}, size=${list.size}, index=${list.currentIndex}, previous=${if (list.currentIndex > 0) list.getItemAtIndex(list.currentIndex - 1).url else "none"}, current=${list.currentItem?.url}")
         }
         return result.get() ?: "history unavailable"
     }
@@ -279,8 +279,20 @@ class SnapshotsSmokeTest {
 
             assertEquals("Fixture anchor should be present", "true",
                 pageJs("!!document.querySelector('a')"))
-            assertEquals("Fixture link should navigate when activated", "true",
-                pageJs("document.querySelector('a').click(); true"))
+            // Tap the rendered anchor through WebView's real touch path so native
+            // browser history is exercised, not only JavaScript's synthetic click.
+            val linkPoint = pageJs("(function(){var r=document.querySelector('a').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,document.documentElement.clientWidth].join(',')})()")
+                .trim('"').split(',').mapNotNull { it.toFloatOrNull() }
+            assertEquals("Link geometry should provide x, y and CSS viewport width", 3, linkPoint.size)
+            val linkWeb = privateField("webView") as android.webkit.WebView
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val scale = linkWeb.width.toFloat() / linkPoint[2]
+                val x = linkPoint[0] * scale
+                val y = linkPoint[1] * scale
+                val down = android.os.SystemClock.uptimeMillis()
+                linkWeb.dispatchTouchEvent(android.view.MotionEvent.obtain(down, down, android.view.MotionEvent.ACTION_DOWN, x, y, 0))
+                linkWeb.dispatchTouchEvent(android.view.MotionEvent.obtain(down, down + 80L, android.view.MotionEvent.ACTION_UP, x, y, 0))
+            }
             assertTrue("Second page should load",
                 waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_SECOND')", 10_000))
             assertTrue("Address should update after link navigation",
