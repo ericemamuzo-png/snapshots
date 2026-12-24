@@ -1929,7 +1929,7 @@ class SnapshotsSmokeTest {
                 val output = privateField("recordingFile") as? File
                     ?: throw AssertionError("Recording $recordingIndex must allocate an output file")
                 val stop = MainActivity::class.java.getDeclaredMethod("stopRecording").apply { isAccessible = true }
-                InstrumentationRegistry.getInstrumentation().runOnMainSync { stop.invoke(activeActivity()) }
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { stop.invoke(recordingActivity) }
                 assertTrue("Recording $recordingIndex must save a non-empty MP4", output.exists() && output.length() > 1_024L)
                 val retriever = MediaMetadataRetriever()
                 try {
