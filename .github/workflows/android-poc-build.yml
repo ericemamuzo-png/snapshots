@@ -83,7 +83,14 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-linux-hw-accel: false
-          script: cd android-poc && gradle connectedDebugAndroidTest --stacktrace
+          script: |
+            set +e
+            cd android-poc
+            gradle connectedDebugAndroidTest --stacktrace
+            test_exit=$?
+            mkdir -p app/build/diagnostics/full-page-captures
+            adb pull /sdcard/Android/data/way.christo.snapshots.poc/files/Pictures/Snapshots app/build/diagnostics/full-page-captures/Snapshots || true
+            exit $test_exit
       - name: Upload instrumentation reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -92,5 +99,6 @@ jobs:
           path: |
             android-poc/app/build/reports/androidTests/
             android-poc/app/build/outputs/androidTest-results/
+            android-poc/app/build/diagnostics/full-page-captures/
           if-no-files-found: ignore
           retention-days: 14
