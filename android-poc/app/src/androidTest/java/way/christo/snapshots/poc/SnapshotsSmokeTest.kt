@@ -428,8 +428,9 @@ class SnapshotsSmokeTest {
             val apply = MainActivity::class.java.getDeclaredMethod(
                 "enforceViewportForMode", android.webkit.WebView::class.java, kotlin.jvm.functions.Function0::class.java
             ).apply { isAccessible = true }
+            val viewportActivity = activeActivity()
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                apply.invoke(activeActivity(), web, { completed.countDown() })
+                apply.invoke(viewportActivity, web, { completed.countDown() })
             }
             assertTrue("Mobile viewport repair callback should complete", completed.await(5, TimeUnit.SECONDS))
             assertEquals("true", pageJs("!!document.querySelector('meta[name=viewport]')"))
