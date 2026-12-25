@@ -432,8 +432,7 @@ class SnapshotsSmokeTest {
                 apply.invoke(activeActivity(), web, { completed.countDown() })
             }
             assertTrue("Mobile viewport repair callback should complete", completed.await(5, TimeUnit.SECONDS))
-            assertTrue("A missing mobile viewport meta tag must be added",
-                pageJs("!!document.querySelector('meta[name=viewport]')"))
+            assertEquals("true", pageJs("!!document.querySelector('meta[name=viewport]')"))
             val cssWidth = pageJs("window.innerWidth").trim('"').toFloat()
             val expectedWidth = AtomicReference<Float>()
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
