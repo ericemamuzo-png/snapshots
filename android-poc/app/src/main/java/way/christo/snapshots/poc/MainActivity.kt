@@ -1249,6 +1249,19 @@ class MainActivity : Activity() {
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 view?.let { page ->
                                     enforceDesktopViewport(page) {
+                                        // Keep the private WebView compositor producing frames even when
+                                        // the webpage itself is visually static. The transparent,
+                                        // sub-pixel transform pulse does not alter captured page pixels.
+                                        page.evaluateJavascript(
+                                            "(function(){if(document.getElementById('snapshots-capture-pulse'))return;" +
+                                                "var style=document.createElement('style');" +
+                                                "style.textContent='@keyframes snapshotsCapturePulse{from{transform:translate3d(0,0,0)}to{transform:translate3d(.01px,0,0)}}';" +
+                                                "document.documentElement.appendChild(style);" +
+                                                "var pulse=document.createElement('div');pulse.id='snapshots-capture-pulse';" +
+                                                "pulse.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;z-index:-1;will-change:transform;animation:snapshotsCapturePulse 33ms steps(2,end) infinite';" +
+                                                "document.documentElement.appendChild(pulse);})();",
+                                            null
+                                        )
                                         status.post { status.text = "Recording webpage · ${chosenWidth} × ${chosenHeight}" }
                                     }
                                 }
@@ -1309,10 +1322,10 @@ class MainActivity : Activity() {
             override fun doFrame(frameTimeNanos: Long) {
                 if (!recording || recordingWebView !== target) return
                 // Virtual-display composition can drop a portion of requested frames,
-                // particularly on newer emulator graphics stacks. Refresh at 45 fps so
+                // particularly on newer emulator graphics stacks. Refresh at 30 fps so
                 // the encoder still receives a stable 15+ fps after compositor drops.
                 // A lower HD bitrate reduces H.264 pressure without changing output size.
-                val frameIntervalNanos = 1_000_000_000L / 45L
+                val frameIntervalNanos = 1_000_000_000L / 30L
                 if (lastInvalidationNanos == 0L ||
                     frameTimeNanos - lastInvalidationNanos >= frameIntervalNanos) {
                     lastInvalidationNanos = frameTimeNanos
