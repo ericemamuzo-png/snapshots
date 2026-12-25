@@ -444,8 +444,9 @@ class SnapshotsSmokeTest {
 
             val setResolution = MainActivity::class.java.getDeclaredMethod("setCaptureResolution", Int::class.javaPrimitiveType)
                 .apply { isAccessible = true }
+            val resolutionActivity = activeActivity()
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                setResolution.invoke(activeActivity(), 1280)
+                setResolution.invoke(resolutionActivity, 1280)
             }
             val width = privateField("chosenWidth") as Int
             val height = privateField("chosenHeight") as Int
