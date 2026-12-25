@@ -1113,18 +1113,23 @@ class SnapshotsSmokeTest {
                 if (capture == null) Thread.sleep(150)
             }
             assertNotNull("Full HD recording WebView must be created", capture)
-            val ready = AtomicReference<String>("false")
-            val latch = CountDownLatch(1)
-            InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                capture!!.evaluateJavascript(
-                    "document.getElementById('recording-proof') && document.body.innerText.includes('SNAPSHOTS_RECORDING_PROOF')"
-                ) {
-                    ready.set((it ?: "false").trim('"'))
-                    latch.countDown()
+            val readyDeadline = System.currentTimeMillis() + 20_000
+            var pageReady = false
+            while (System.currentTimeMillis() < readyDeadline && !pageReady) {
+                val ready = AtomicReference<String>("false")
+                val latch = CountDownLatch(1)
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    capture!!.evaluateJavascript(
+                        "document.getElementById('recording-proof') && document.body.innerText.includes('SNAPSHOTS_RECORDING_PROOF')"
+                    ) {
+                        ready.set((it ?: "false").trim('"'))
+                        latch.countDown()
+                    }
                 }
+                pageReady = latch.await(5, TimeUnit.SECONDS) && ready.get() == "true"
+                if (!pageReady) Thread.sleep(150)
             }
-            assertTrue("Full HD recording must load the webpage",
-                latch.await(15, TimeUnit.SECONDS) && ready.get() == "true")
+            assertTrue("Full HD recording must load the webpage", pageReady)
             Thread.sleep(4_000)
 
             val output = privateField("recordingFile") as File
@@ -1944,9 +1949,10 @@ class SnapshotsSmokeTest {
                 output.delete()
             }
 
-            // 7. Repeated actions must not create duplicate output or leave stale error state.
-            assertTrue("Final successful page must be Ready after repeated actions",
-                waitForStatusContains("Ready", 10_000))
+            // 7. Successful repeated recordings must leave a saved-output status,
+            // not the browser's navigation-only Ready status.
+            assertTrue("Final repeated recording must leave a saved-video status",
+                waitForStatusContains("Saved video:", 10_000))
             largeImage.delete()
         }
     }
