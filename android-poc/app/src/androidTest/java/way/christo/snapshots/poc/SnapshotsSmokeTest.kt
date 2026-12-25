@@ -426,7 +426,7 @@ class SnapshotsSmokeTest {
             assertEquals("true", pageJs("(function(){var m=document.querySelector('meta[name=viewport]');if(m)m.remove();return !document.querySelector('meta[name=viewport]')})()"))
             val completed = CountDownLatch(1)
             val apply = MainActivity::class.java.getDeclaredMethod(
-                "enforceViewportForMode", android.webkit.WebView::class.java, Function1::class.java
+                "enforceViewportForMode", android.webkit.WebView::class.java, kotlin.jvm.functions.Function0::class.java
             ).apply { isAccessible = true }
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 apply.invoke(activeActivity(), web, { completed.countDown() })
