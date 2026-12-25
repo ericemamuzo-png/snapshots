@@ -298,8 +298,20 @@ class MainActivity : Activity() {
                     val callbackUrl = url?.takeIf {
                         it.startsWith("http://") || it.startsWith("https://")
                     }
-                    if (callbackUrl != null && view?.url == callbackUrl) {
-                        requestedMainFrameUrl = callbackUrl
+                    val visibleUrl = view?.url
+                    val activeRequest = requestedMainFrameUrl
+                    // A navigation callback can arrive just before WebView.url is updated.
+                    // Accept the explicitly requested URL, the committed visible URL, or a
+                    // redirect/link callback while the WebView still displays its source URL.
+                    // This keeps Android 9 callbacks working without accepting unrelated
+                    // callbacks after a newer address has already become active.
+                    val belongsToActiveNavigation = callbackUrl != null && (
+                        callbackUrl == activeRequest ||
+                        callbackUrl == visibleUrl ||
+                        visibleUrl == activeRequest
+                    )
+                    if (belongsToActiveNavigation) {
+                        requestedMainFrameUrl = callbackUrl!!
                         if (callbackUrl != failedMainFrameUrl) {
                             mainFrameLoadFailed = false
                             failedMainFrameUrl = null
@@ -342,10 +354,12 @@ class MainActivity : Activity() {
                 }
                 override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
                     val requestUrl = request?.url?.toString()
+                    // For network failures Chromium replaces WebView.url with
+                    // chrome-error://chromewebdata/. Match the original main-frame request
+                    // against our active navigation instead of the internal error URL.
                     val isCurrentMainFrame = request?.isForMainFrame == true &&
                         !requestUrl.isNullOrBlank() &&
-                        requestUrl == requestedMainFrameUrl &&
-                        requestUrl == view?.url
+                        requestUrl == requestedMainFrameUrl
                     if (isCurrentMainFrame) {
                         mainFrameLoadFailed = true
                         failedMainFrameUrl = requestUrl
@@ -354,10 +368,12 @@ class MainActivity : Activity() {
                 }
                 override fun onReceivedHttpError(view: WebView?, request: android.webkit.WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
                     val requestUrl = request?.url?.toString()
+                    // For network failures Chromium replaces WebView.url with
+                    // chrome-error://chromewebdata/. Match the original main-frame request
+                    // against our active navigation instead of the internal error URL.
                     val isCurrentMainFrame = request?.isForMainFrame == true &&
                         !requestUrl.isNullOrBlank() &&
-                        requestUrl == requestedMainFrameUrl &&
-                        requestUrl == view?.url
+                        requestUrl == requestedMainFrameUrl
                     if (isCurrentMainFrame && response != null && response.statusCode >= 400) {
                         mainFrameLoadFailed = true
                         failedMainFrameUrl = requestUrl
@@ -1197,8 +1213,8 @@ class MainActivity : Activity() {
             mediaRecorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
             mediaRecorder.setVideoSize(chosenWidth, chosenHeight)
             mediaRecorder.setVideoFrameRate(30)
-            // Keep the H.264 workload sustainable on mid-range devices and API 33 emulators while preserving HD/Full HD output.
-            mediaRecorder.setVideoEncodingBitRate(if (chosenWidth >= 1920) 8_000_000 else 4_000_000)
+            // Keep H.264 encoding sustainable while retaining the selected pixel dimensions.
+            mediaRecorder.setVideoEncodingBitRate(if (chosenWidth >= 1920) 5_000_000 else 2_500_000)
             mediaRecorder.prepare()
 
             val displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
@@ -1292,12 +1308,11 @@ class MainActivity : Activity() {
 
             override fun doFrame(frameTimeNanos: Long) {
                 if (!recording || recordingWebView !== target) return
-                // The recorder is configured for 30 fps. Invalidating a 720p/1080p
-                // WebView at the device's full 60/90/120 Hz refresh rate wastes CPU
-                // and can starve the encoder on API 35 emulators and mid-range phones.
-                // Keep the private display active, but render no faster than the
-                // encoder can consume frames.
-                val frameIntervalNanos = 1_000_000_000L / 30L
+                // Virtual-display composition can drop a portion of requested frames,
+                // particularly on newer emulator graphics stacks. Refresh at 45 fps so
+                // the encoder still receives a stable 15+ fps after compositor drops.
+                // A lower HD bitrate reduces H.264 pressure without changing output size.
+                val frameIntervalNanos = 1_000_000_000L / 45L
                 if (lastInvalidationNanos == 0L ||
                     frameTimeNanos - lastInvalidationNanos >= frameIntervalNanos) {
                     lastInvalidationNanos = frameTimeNanos
