@@ -1815,10 +1815,16 @@ class SnapshotsSmokeTest {
                 setAddress(device, server.url(if (index % 2 == 0) "/" else "/second"))
                 clickText(device, "Go")
             }
-            assertTrue("Rapid navigation must settle on the latest requested home page",
-                waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_HOME')", 20_000))
-            assertTrue("Rapid navigation must leave the browser Ready",
-                waitForStatusContains("Ready", 10_000))
+            assertTrue(
+                "Rapid navigation must settle on the latest requested home page; " +
+                    "url=${currentWebUrl()}, status=${currentStatus()}, address=${device.findObject(By.clazz("android.widget.EditText"))?.text}, " +
+                    "body=${pageJs("document.body ? document.body.innerText.slice(0, 180) : 'no body')}, history=${webHistoryInfo()}",
+                waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_HOME')", 20_000)
+            )
+            assertTrue(
+                "Rapid navigation must leave the browser Ready; url=${currentWebUrl()}, status=${currentStatus()}",
+                waitForStatusContains("Ready", 10_000)
+            )
 
             // 2. Repeated full-page captures must produce complete, decodable PNG segments.
             repeat(2) { captureIndex ->
