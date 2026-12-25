@@ -415,6 +415,48 @@ class SnapshotsSmokeTest {
     }
 
     @Test
+    fun missingViewportMetadataIsRepairedAndMobileCaptureKeepsPhoneAspectRatio() {
+        FixtureServer().use { server ->
+            val device = launchSnapshots()
+            openBrowser(device)
+            loadFixture(device, server.url("/responsive"))
+            val web = privateField("webView") as android.webkit.WebView
+
+            // Simulate a production site that ships no viewport meta tag.
+            assertEquals("true", pageJs("(function(){var m=document.querySelector('meta[name=viewport]');if(m)m.remove();return !document.querySelector('meta[name=viewport]')})()"))
+            val completed = CountDownLatch(1)
+            val apply = MainActivity::class.java.getDeclaredMethod(
+                "enforceViewportForMode", android.webkit.WebView::class.java, Function1::class.java
+            ).apply { isAccessible = true }
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                apply.invoke(activeActivity(), web, { completed.countDown() })
+            }
+            assertTrue("Mobile viewport repair callback should complete", completed.await(5, TimeUnit.SECONDS))
+            assertTrue("A missing mobile viewport meta tag must be added",
+                pageJs("!!document.querySelector('meta[name=viewport]')"))
+            val cssWidth = pageJs("window.innerWidth").trim('"').toFloat()
+            val expectedWidth = AtomicReference<Float>()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                expectedWidth.set(web.width / web.resources.displayMetrics.density)
+            }
+            assertTrue("Missing-meta pages must use the actual mobile WebView width; css=" + cssWidth + " expected=" + expectedWidth.get(),
+                kotlin.math.abs(cssWidth - (expectedWidth.get() ?: 0f)) <= 6f)
+
+            val setResolution = MainActivity::class.java.getDeclaredMethod("setCaptureResolution", Int::class.javaPrimitiveType)
+                .apply { isAccessible = true }
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                setResolution.invoke(activeActivity(), 1280)
+            }
+            val width = privateField("chosenWidth") as Int
+            val height = privateField("chosenHeight") as Int
+            val actualRatio = width.toFloat() / height
+            val viewportRatio = web.width.toFloat() / web.height
+            assertTrue("Mobile snapshot output must retain the phone viewport aspect ratio; output=" + width + " x " + height + " viewport=" + web.width + " x " + web.height,
+                kotlin.math.abs(actualRatio - viewportRatio) < 0.01f)
+        }
+    }
+
+    @Test
     fun desktopViewportUses1366By768CssPixelsAndDesktopUserAgent() {
         FixtureServer().use { server ->
             val device = launchSnapshots()
