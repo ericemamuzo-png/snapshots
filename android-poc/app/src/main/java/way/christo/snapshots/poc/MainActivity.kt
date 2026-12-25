@@ -334,7 +334,7 @@ class MainActivity : Activity() {
                         return
                     }
                     applyViewportLayout()
-                    enforceDesktopViewport(webView) {
+                    enforceViewportForMode(webView) {
                         webView.postDelayed({
                             // Viewport work is asynchronous too; re-check the navigation
                             // after the delay and again when JavaScript returns.
@@ -481,28 +481,49 @@ class MainActivity : Activity() {
         if (reload && !currentUrl.isNullOrBlank()) { webView.reload(); recordingWebView?.reload() }
     }
 
-    private fun enforceDesktopViewport(target: WebView, after: () -> Unit) {
-        if (displayMode != "Desktop") {
-            after()
-            return
-        }
-        val script = """
-            (function() {
-                var head = document.head || document.getElementsByTagName('head')[0];
-                if (head) {
+    /**
+     * Apply a real CSS viewport before captures are measured. Many sites omit a viewport
+     * declaration; with useWideViewPort enabled Android then defaults to a 980px layout
+     * viewport, making a phone appear to be a miniature desktop page.
+     */
+    private fun enforceViewportForMode(target: WebView, after: () -> Unit) {
+        val script = if (displayMode == "Desktop") {
+            """
+                (function() {
+                    var head = document.head || document.getElementsByTagName('head')[0];
+                    if (head) {
+                        var meta = document.querySelector('meta[name="viewport"]');
+                        if (!meta) {
+                            meta = document.createElement('meta');
+                            meta.name = 'viewport';
+                            head.appendChild(meta);
+                        }
+                        meta.setAttribute('content',
+                            'width=1366,height=768,initial-scale=1.0,minimum-scale=0.25,maximum-scale=5.0,user-scalable=yes');
+                    }
+                    window.dispatchEvent(new Event('resize'));
+                    return true;
+                })();
+            """.trimIndent()
+        } else {
+            """
+                (function() {
+                    var head = document.head || document.getElementsByTagName('head')[0];
                     var meta = document.querySelector('meta[name="viewport"]');
-                    if (!meta) {
+                    if (head && !meta) {
                         meta = document.createElement('meta');
                         meta.name = 'viewport';
+                        meta.content = 'width=device-width,initial-scale=1.0,minimum-scale=0.25,maximum-scale=5.0,user-scalable=yes';
                         head.appendChild(meta);
                     }
-                    meta.setAttribute('content',
-                        'width=1366,height=768, initial-scale=1.0, minimum-scale=0.25, maximum-scale=5.0, user-scalable=yes');
-                }
-                return true;
-            })();
-        """.trimIndent()
-        target.evaluateJavascript(script) { after() }
+                    window.dispatchEvent(new Event('resize'));
+                    return true;
+                })();
+            """.trimIndent()
+        }
+        target.evaluateJavascript(script) {
+            target.postDelayed({ after() }, 80)
+        }
     }
 
     private fun applyViewportLayout() {
@@ -915,13 +936,27 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun setCaptureResolution(baseWidth: Int) {
+        if (displayMode == "Mobile") {
+            val sourceWidth = webView.width.coerceAtLeast(1)
+            val sourceHeight = webView.height.coerceAtLeast(1)
+            chosenWidth = if (baseWidth >= 1920) 1080 else 720
+            chosenHeight = (chosenWidth.toFloat() * sourceHeight / sourceWidth)
+                .toInt().coerceAtLeast(1)
+        } else {
+            chosenWidth = baseWidth
+            chosenHeight = if (baseWidth >= 1920) 1080 else 720
+        }
+    }
+
     private fun chooseSnapshotResolution(fullPage: Boolean) {
-        val choices = arrayOf("1280 × 720 (HD)", "1920 × 1080 (Full HD)")
+        val choices = if (displayMode == "Mobile")
+            arrayOf("HD · mobile portrait", "Full HD · mobile portrait")
+        else arrayOf("1280 × 720 (HD)", "1920 × 1080 (Full HD)")
         AlertDialog.Builder(this)
             .setTitle("Snapshot output resolution")
             .setItems(choices) { _, which ->
-                if (which == 0) { chosenWidth = 1280; chosenHeight = 720 }
-                else { chosenWidth = 1920; chosenHeight = 1080 }
+                setCaptureResolution(if (which == 0) 1280 else 1920)
                 if (fullPage) saveFullPageSnapshot() else saveViewportSnapshot()
             }
             .setNegativeButton("Cancel", null)
@@ -1181,12 +1216,13 @@ class MainActivity : Activity() {
             toast("Open a webpage before recording.")
             return
         }
-        val choices = arrayOf("HD · 1280 × 720", "Full HD · 1920 × 1080")
+        val choices = if (displayMode == "Mobile")
+            arrayOf("HD · mobile portrait", "Full HD · mobile portrait")
+        else arrayOf("HD · 1280 × 720", "Full HD · 1920 × 1080")
         AlertDialog.Builder(this)
             .setTitle("Website recording quality")
             .setItems(choices) { _, which ->
-                if (which == 0) { chosenWidth = 1280; chosenHeight = 720 }
-                else { chosenWidth = 1920; chosenHeight = 1080 }
+                setCaptureResolution(if (which == 0) 1280 else 1920)
                 startWebpageRecording()
             }
             .setNegativeButton("Cancel", null)
@@ -1219,9 +1255,10 @@ class MainActivity : Activity() {
 
             val displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
             val cssViewportWidth = if (displayMode == "Desktop") 1366 else
-                (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt().coerceAtLeast(320)
-            // Round density downward so the virtual display has at least the requested
-            // CSS width; the explicit desktop viewport meta then fixes it at 1366×768.
+                (webView.width / resources.displayMetrics.density).toInt().coerceAtLeast(320)
+            // Match the virtual display's aspect ratio to the selected webpage viewport.
+            // Mobile output height is derived from the actual WebView bounds, so the
+            // recording remains portrait instead of being letterboxed into landscape.
             val recordingDensityDpi = ((chosenWidth * 160f / cssViewportWidth).toInt() - 1).coerceIn(72, 640)
             virtualDisplay = displayManager.createVirtualDisplay(
                 "Snapshots-Webpage-Recording",
@@ -1248,7 +1285,7 @@ class MainActivity : Activity() {
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 view?.let { page ->
-                                    enforceDesktopViewport(page) {
+                                    enforceViewportForMode(page) {
                                         // Keep the private WebView compositor producing frames even when
                                         // the webpage itself is visually static. The transparent,
                                         // sub-pixel transform pulse does not alter captured page pixels.
