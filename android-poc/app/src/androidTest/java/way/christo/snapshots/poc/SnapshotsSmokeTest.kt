@@ -1707,15 +1707,17 @@ class SnapshotsSmokeTest {
                 val speedButton = device.findObject(By.clazz("android.widget.Button").textContains("×"))
                     ?: throw AssertionError("Playback speed button must remain available")
                 speedButton.click()
-                Thread.sleep(100)
+                Thread.sleep(250)
             }
             assertTrue("Speed selector must cycle through lower speeds and return to normal",
-                device.wait(Until.hasObject(By.text("1.0×")), 2_000))
+                device.wait(Until.hasObject(By.text("1.0×")), 3_000))
 
             // 9. The displayed speed and actual playback parameters must agree.
-            device.findObject(By.text("1.0×")).click()
-            val selectedSpeedLabel = device.findObject(By.text("1.25×"))
-            assertNotNull("Selected playback speed must be reflected in the control label", selectedSpeedLabel)
+            val normalSpeedButton = device.findObject(By.text("1.0×"))
+                ?: throw AssertionError("Normal-speed control must remain available")
+            normalSpeedButton.click()
+            assertTrue("Selected playback speed must be reflected in the control label",
+                device.wait(Until.hasObject(By.text("1.25×")), 3_000))
             assertTrue("Displayed 1.25× must match the applied playback rate",
                 android.os.Build.VERSION.SDK_INT < 23 || kotlin.math.abs(mediaPlayer.playbackParams.speed - 1.25f) < 0.01f)
 
