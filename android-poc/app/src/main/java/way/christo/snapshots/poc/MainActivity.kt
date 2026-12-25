@@ -1270,12 +1270,21 @@ class MainActivity : Activity() {
         val target = recordingWebView ?: return
         val choreographer = Choreographer.getInstance()
         val callback = object : Choreographer.FrameCallback {
+            private var lastInvalidationNanos = 0L
+
             override fun doFrame(frameTimeNanos: Long) {
                 if (!recording || recordingWebView !== target) return
-                // A private virtual display may stop submitting frames when a page is
-                // visually static. Invalidate once per display frame so MediaRecorder
-                // receives a continuous video stream even when the webpage is idle.
-                target.postInvalidateOnAnimation()
+                // The recorder is configured for 30 fps. Invalidating a 720p/1080p
+                // WebView at the device's full 60/90/120 Hz refresh rate wastes CPU
+                // and can starve the encoder on API 35 emulators and mid-range phones.
+                // Keep the private display active, but render no faster than the
+                // encoder can consume frames.
+                val frameIntervalNanos = 1_000_000_000L / 30L
+                if (lastInvalidationNanos == 0L ||
+                    frameTimeNanos - lastInvalidationNanos >= frameIntervalNanos) {
+                    lastInvalidationNanos = frameTimeNanos
+                    target.postInvalidateOnAnimation()
+                }
                 choreographer.postFrameCallback(this)
             }
         }
