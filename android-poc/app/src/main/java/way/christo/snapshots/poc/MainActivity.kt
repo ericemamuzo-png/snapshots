@@ -293,34 +293,46 @@ class MainActivity : Activity() {
             overScrollMode = View.OVER_SCROLL_NEVER
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                    // Track the active main-frame URL so late callbacks from an older page
-                    // cannot overwrite the loading/error state of a newer navigation.
-                    if (!url.isNullOrBlank() &&
-                        (url.startsWith("http://") || url.startsWith("https://"))) {
-                        if (url != failedMainFrameUrl) {
+                    // WebView may deliver callbacks for a navigation that was superseded.
+                    // Accept a start only when it still describes the WebView's current URL.
+                    val callbackUrl = url?.takeIf {
+                        it.startsWith("http://") || it.startsWith("https://")
+                    }
+                    if (callbackUrl != null && view?.url == callbackUrl) {
+                        requestedMainFrameUrl = callbackUrl
+                        if (callbackUrl != failedMainFrameUrl) {
                             mainFrameLoadFailed = false
                             failedMainFrameUrl = null
                         }
-                        requestedMainFrameUrl = url
-                        address.setText(url)
+                        address.setText(callbackUrl)
+                        status.text = "Loading website…"
                     }
-                    status.text = "Loading website…"
                 }
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    if (!url.isNullOrBlank() && (url.startsWith("http://") || url.startsWith("https://"))) {
-                        if (url != requestedMainFrameUrl) return
-                        address.setText(url)
+                    val finishedUrl = url?.takeIf {
+                        it.startsWith("http://") || it.startsWith("https://")
                     }
-                    // Ignore stale finishes and preserve a failed destination's error state.
-                    if (mainFrameLoadFailed) {
+                    // A late finish must not change the address, viewport, or status of
+                    // the newer page currently held by this WebView.
+                    if (finishedUrl == null || view?.url != finishedUrl ||
+                        finishedUrl != requestedMainFrameUrl) return
+                    address.setText(finishedUrl)
+                    if (mainFrameLoadFailed && failedMainFrameUrl == finishedUrl) {
                         status.text = "Page could not be loaded"
                         return
                     }
                     applyViewportLayout()
                     enforceDesktopViewport(webView) {
-                        // Give the viewport meta change time to trigger a responsive relayout.
                         webView.postDelayed({
+                            // Viewport work is asynchronous too; re-check the navigation
+                            // after the delay and again when JavaScript returns.
+                            if (webView.url != finishedUrl ||
+                                requestedMainFrameUrl != finishedUrl ||
+                                (mainFrameLoadFailed && failedMainFrameUrl == finishedUrl)) return@postDelayed
                             webView.evaluateJavascript("window.innerWidth") { rawWidth ->
+                                if (webView.url != finishedUrl ||
+                                    requestedMainFrameUrl != finishedUrl ||
+                                    (mainFrameLoadFailed && failedMainFrameUrl == finishedUrl)) return@evaluateJavascript
                                 val cssWidth = rawWidth?.trim('"')?.toIntOrNull() ?: 0
                                 status.text = if (cssWidth > 0) "$displayMode view · ${cssWidth}px viewport · Ready"
                                     else "$displayMode view · Ready"
@@ -330,19 +342,25 @@ class MainActivity : Activity() {
                 }
                 override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
                     val requestUrl = request?.url?.toString()
-                    if (request?.isForMainFrame == true || (!requestUrl.isNullOrBlank() && requestUrl == requestedMainFrameUrl)) {
+                    val isCurrentMainFrame = request?.isForMainFrame == true &&
+                        !requestUrl.isNullOrBlank() &&
+                        requestUrl == requestedMainFrameUrl &&
+                        requestUrl == view?.url
+                    if (isCurrentMainFrame) {
                         mainFrameLoadFailed = true
-                        failedMainFrameUrl = requestUrl ?: requestedMainFrameUrl
+                        failedMainFrameUrl = requestUrl
                         status.text = "Page could not be loaded"
                     }
                 }
                 override fun onReceivedHttpError(view: WebView?, request: android.webkit.WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
                     val requestUrl = request?.url?.toString()
-                    val isCurrentMainFrame = request?.isForMainFrame == true ||
-                        (!requestUrl.isNullOrBlank() && requestUrl == requestedMainFrameUrl)
+                    val isCurrentMainFrame = request?.isForMainFrame == true &&
+                        !requestUrl.isNullOrBlank() &&
+                        requestUrl == requestedMainFrameUrl &&
+                        requestUrl == view?.url
                     if (isCurrentMainFrame && response != null && response.statusCode >= 400) {
                         mainFrameLoadFailed = true
-                        failedMainFrameUrl = requestUrl ?: requestedMainFrameUrl
+                        failedMainFrameUrl = requestUrl
                         status.text = "Page could not be loaded"
                     }
                 }
