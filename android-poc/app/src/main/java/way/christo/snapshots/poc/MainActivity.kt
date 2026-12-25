@@ -1283,7 +1283,12 @@ class MainActivity : Activity() {
                 if (lastInvalidationNanos == 0L ||
                     frameTimeNanos - lastInvalidationNanos >= frameIntervalNanos) {
                     lastInvalidationNanos = frameTimeNanos
-                    target.postInvalidateOnAnimation()
+                    // This WebView is hosted on a Presentation backed by a virtual display.
+                    // postInvalidateOnAnimation schedules against the primary display's
+                    // frame clock, which can defer or coalesce invalidations on newer Android
+                    // releases. Request a normal invalidation here; the 30 fps gate above
+                    // still caps rendering work at the encoder's configured frame rate.
+                    target.invalidate()
                 }
                 choreographer.postFrameCallback(this)
             }
