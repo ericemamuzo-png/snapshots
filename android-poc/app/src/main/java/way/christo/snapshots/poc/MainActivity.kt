@@ -905,38 +905,28 @@ class MainActivity : Activity() {
         return "snapshots-$stamp.$ext"
     }
 
-    // Android 9's WebView can return a blank bitmap from View.draw(Canvas).
-    // PixelCopy captures the already-composited WebView pixels from the app window.
-    // Newer Android versions retain the direct draw path, which is covered by CI.
+    // Capture the composited WebView surface on every supported Android version.
+    // View.draw(Canvas) can return incomplete/blank frames on newer hardware-accelerated
+    // WebViews too, especially after rapid full-page scrolling in emulator/device GPUs.
     private fun captureWebViewBitmap(onCaptured: (Bitmap?) -> Unit) {
         if (webView.width <= 0 || webView.height <= 0) {
             onCaptured(null)
             return
         }
         val bitmap = Bitmap.createBitmap(webView.width, webView.height, Bitmap.Config.ARGB_8888)
-        if (android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.P) {
-            val location = IntArray(2)
-            webView.getLocationInWindow(location)
-            val source = Rect(
-                location[0], location[1],
-                location[0] + webView.width, location[1] + webView.height
-            )
-            PixelCopy.request(window, source, bitmap, { result ->
-                if (result == PixelCopy.SUCCESS) onCaptured(bitmap)
-                else {
-                    bitmap.recycle()
-                    onCaptured(null)
-                }
-            }, Handler(Looper.getMainLooper()))
-        } else {
-            try {
-                webView.draw(Canvas(bitmap))
-                onCaptured(bitmap)
-            } catch (error: Exception) {
+        val location = IntArray(2)
+        webView.getLocationInWindow(location)
+        val source = Rect(
+            location[0], location[1],
+            location[0] + webView.width, location[1] + webView.height
+        )
+        PixelCopy.request(window, source, bitmap, { result ->
+            if (result == PixelCopy.SUCCESS) onCaptured(bitmap)
+            else {
                 bitmap.recycle()
                 onCaptured(null)
             }
-        }
+        }, Handler(Looper.getMainLooper()))
     }
 
     private fun saveViewportSnapshot() {
