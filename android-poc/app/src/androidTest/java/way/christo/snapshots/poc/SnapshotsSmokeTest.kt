@@ -1815,10 +1815,12 @@ class SnapshotsSmokeTest {
                 setAddress(device, server.url(if (index % 2 == 0) "/" else "/second"))
                 clickText(device, "Go")
             }
+            val rapidNavigationAddress = device.findObject(By.clazz("android.widget.EditText"))?.text
+            val rapidNavigationBody = pageJs("document.body ? document.body.innerText.slice(0, 180) : 'no body'")
+            val rapidNavigationDetails = "url=${currentWebUrl()}, status=${currentStatus()}, " +
+                "address=${rapidNavigationAddress}, body=${rapidNavigationBody}, history=${webHistoryInfo()}"
             assertTrue(
-                "Rapid navigation must settle on the latest requested home page; " +
-                    "url=${currentWebUrl()}, status=${currentStatus()}, address=${device.findObject(By.clazz("android.widget.EditText"))?.text}, " +
-                    "body=${pageJs("document.body ? document.body.innerText.slice(0, 180) : 'no body')}, history=${webHistoryInfo()}",
+                "Rapid navigation must settle on the latest requested home page; $rapidNavigationDetails",
                 waitForPageJs("document.body && document.body.innerText.includes('SNAPSHOTS_FIXTURE_HOME')", 20_000)
             )
             assertTrue(
